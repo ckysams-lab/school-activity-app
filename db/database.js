@@ -70,6 +70,7 @@ function initSchema() {
       grade_class TEXT DEFAULT '',
       parent_contact TEXT DEFAULT '',
       note TEXT DEFAULT '',
+      priority_rank INTEGER NOT NULL DEFAULT 1,
       status TEXT NOT NULL CHECK(status IN ('pending', 'approved', 'waitlisted', 'rejected', 'cancelled')),
       review_comment TEXT DEFAULT '',
       reviewed_by INTEGER,
@@ -143,6 +144,10 @@ function initSchema() {
   }
   if (!cols.includes('end_time')) {
     db.exec("ALTER TABLE activities ADD COLUMN end_time TEXT DEFAULT '';");
+  }
+  const regCols = db.prepare('PRAGMA table_info(registrations)').all().map((c) => c.name);
+  if (!regCols.includes('priority_rank')) {
+    db.exec('ALTER TABLE registrations ADD COLUMN priority_rank INTEGER NOT NULL DEFAULT 1;');
   }
 }
 

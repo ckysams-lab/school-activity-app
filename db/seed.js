@@ -111,30 +111,67 @@ function seedIfEmpty(force = false) {
     adminId
   ).lastInsertRowid;
 
-  // 報名資料（示範已錄取、待審核、候補中，以及撞堂偵測範例）
+  // 新增第 5、6 門星期六活動班（用於示範星期六報讀多班卻 0 錄取之公平分配監察）
+  const act5Id = insertActivity.run(
+    '週六羽毛球興趣與雙打班',
+    '體育運動',
+    '逢星期六上午練習高遠球、網前小球及雙打配合。',
+    teacher3Id,
+    '室內體育館 2 號場',
+    '逢星期六 09:30 - 11:00',
+    6, '09:30', '11:00',
+    '2026-12-19',
+    '2027-01-23',
+    14,
+    1,
+    'open',
+    adminId
+  ).lastInsertRowid;
+
+  const act6Id = insertActivity.run(
+    '週六科學實驗與小發明工坊',
+    '科技創客',
+    '透過趣味物理化學實驗，培養學生動手探究與科學解難能力。',
+    teacher1Id,
+    '實驗樓 201 科學室',
+    '逢星期六 11:15 - 12:45',
+    6, '11:15', '12:45',
+    '2026-12-19',
+    '2027-01-23',
+    12,
+    1,
+    'open',
+    adminId
+  ).lastInsertRowid;
+
+  // 報名資料（示範已錄取、待審核、候補中、撞堂偵測，以及「報讀多班卻 0 錄取」公平分配範例）
   const insertReg = db.prepare(`
     INSERT INTO registrations (
       activity_id, student_id, student_name, grade_class, parent_contact,
-      note, status, review_comment, reviewed_by, reviewed_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      note, priority_rank, status, review_comment, reviewed_by, reviewed_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
 
   // 機械人班（名額3人）：3人已錄取，1人候補
-  insertReg.run(act1Id, stu1Id, '李思涵', '五年級(1)班', '李媽媽 13911112221', '有 Scratch 基礎，對機械人很感興趣', 'approved', '基礎紮實，歡迎加入！', teacher1Id, '2026-12-12 10:20:00');
-  insertReg.run(act1Id, stu2Id, '王子豪', '五年級(2)班', '王爸爸 13911112222', '希望鍛鍊邏輯思維', 'approved', '已通過審核', teacher1Id, '2026-12-12 14:05:00');
-  insertReg.run(act1Id, stu3Id, '張悅寧', '四年級(3)班', '張媽媽 13911112223', '初次接觸編程，願意認真學習', 'approved', '已通過，名額已滿', teacher1Id, '2026-12-13 09:10:00');
-  insertReg.run(act1Id, stu4Id, '趙梓軒', '六年級(1)班', '趙爸爸 13911112224', '去年參加過校科技節', 'waitlisted', '', null, null);
+  insertReg.run(act1Id, stu1Id, '李思涵', '五年級(1)班', '李媽媽 13911112221', '有 Scratch 基礎，對機械人很感興趣', 1, 'approved', '基礎紮實，歡迎加入！', teacher1Id, '2026-12-12 10:20:00');
+  insertReg.run(act1Id, stu2Id, '王子豪', '五年級(2)班', '王爸爸 13911112222', '希望鍛鍊邏輯思維', 1, 'approved', '已通過審核', teacher1Id, '2026-12-12 14:05:00');
+  insertReg.run(act1Id, stu3Id, '張悅寧', '四年級(3)班', '張媽媽 13911112223', '初次接觸編程，願意認真學習', 1, 'approved', '已通過，名額已滿', teacher1Id, '2026-12-13 09:10:00');
+  insertReg.run(act1Id, stu4Id, '趙梓軒', '六年級(1)班', '趙爸爸 13911112224', '去年參加過校科技節', 1, 'waitlisted', '', null, null);
 
   // 水彩工坊：免審核，直接通過
-  insertReg.run(act2Id, stu1Id, '李思涵', '五年級(1)班', '李媽媽 13911112221', '喜歡畫畫', 'approved', '免審核自動錄取', null, '2026-12-12 11:00:00');
-  insertReg.run(act2Id, stu3Id, '張悅寧', '四年級(3)班', '張媽媽 13911112223', '自備水彩筆', 'approved', '免審核自動錄取', null, '2026-12-13 15:30:00');
+  insertReg.run(act2Id, stu1Id, '李思涵', '五年級(1)班', '李媽媽 13911112221', '喜歡畫畫', 2, 'approved', '免審核自動錄取', null, '2026-12-12 11:00:00');
+  insertReg.run(act2Id, stu3Id, '張悅寧', '四年級(3)班', '張媽媽 13911112223', '自備水彩筆', 2, 'approved', '免審核自動錄取', null, '2026-12-13 15:30:00');
 
   // 籃球營：1人已錄取，1人待審核
-  insertReg.run(act3Id, stu2Id, '王子豪', '五年級(2)班', '王爸爸 13911112222', '每週堅持打籃球', 'approved', '體能達標，歡迎參加', teacher3Id, '2026-12-13 16:00:00');
-  insertReg.run(act3Id, stu4Id, '趙梓軒', '六年級(1)班', '趙爸爸 13911112224', '身高162cm，希望擔任後衛', 'pending', '', null, null);
+  insertReg.run(act3Id, stu2Id, '王子豪', '五年級(2)班', '王爸爸 13911112222', '每週堅持打籃球', 2, 'approved', '體能達標，歡迎參加', teacher3Id, '2026-12-13 16:00:00');
+  insertReg.run(act3Id, stu4Id, '趙梓軒', '六年級(1)班', '趙爸爸 13911112224', '身高162cm，希望擔任後衛', 2, 'pending', '', null, null);
 
   // 英文戲劇社（逢星期三 16:30-18:00）：王子豪亦報名此班 -> 與已錄取的機械人班（逢星期三 16:00-17:30）產生撞堂！
-  insertReg.run(act4Id, stu2Id, '王子豪', '五年級(2)班', '王爸爸 13911112222', '同時想參加英文話劇表演', 'pending', '系統偵測到與《少兒機械人與創意編程班》時間重疊', null, null);
+  insertReg.run(act4Id, stu2Id, '王子豪', '五年級(2)班', '王爸爸 13911112222', '同時想參加英文話劇表演', 3, 'pending', '系統偵測到與《少兒機械人與創意編程班》時間重疊', null, null);
+
+  // 星期六活動班：趙梓軒報讀兩門星期六班別但目前仍未獲任何錄取（全系統共報 4 班、0 錄取！）
+  insertReg.run(act5Id, stu4Id, '趙梓軒', '六年級(1)班', '趙爸爸 13911112224', '星期六想做運動', 3, 'pending', '', null, null);
+  insertReg.run(act6Id, stu4Id, '趙梓軒', '六年級(1)班', '趙爸爸 13911112224', '對科學實驗很感興趣', 4, 'rejected', '首輪名額緊張，暫未錄取', teacher1Id, '2026-12-14 10:00:00');
 
   // 課次資料
   const insertSession = db.prepare(`

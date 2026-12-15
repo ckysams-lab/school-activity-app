@@ -1,6 +1,7 @@
 import { apiRequest, getToken, setToken, showToast, escapeHtml, ROLE_LABELS } from './api.js';
 import { renderActivitiesView } from './views/activities.js';
 import { renderRegistrationsView } from './views/registrations.js';
+import { renderStudentsOverviewView } from './views/students.js';
 import { renderAttendanceView } from './views/attendance.js';
 import { renderFollowupsView } from './views/followups.js';
 import { renderReportsView } from './views/reports.js';
@@ -181,9 +182,14 @@ function getTabsForRole(role) {
   const tabs = [
     { id: 'activities', label: '活動課程' },
     { id: 'registrations', label: isStaff ? '報名與撞堂' : '我的報名' },
-    { id: 'attendance', label: isStaff ? '簽到考勤' : '考勤與請假' },
-    { id: 'followups', label: '跟進與通知', badge: state.unreadNotifications },
   ];
+  if (isStaff) {
+    tabs.push({ id: 'students', label: '學生報讀總覽' });
+  }
+  tabs.push(
+    { id: 'attendance', label: isStaff ? '簽到考勤' : '考勤與請假' },
+    { id: 'followups', label: '跟進與通知', badge: state.unreadNotifications }
+  );
   if (isStaff) {
     tabs.push({ id: 'reports', label: '統計與匯出' });
   }
@@ -263,6 +269,7 @@ async function renderShell() {
   try {
     if (state.activeTab === 'activities') await renderActivitiesView(viewRoot, ctx);
     else if (state.activeTab === 'registrations') await renderRegistrationsView(viewRoot, ctx);
+    else if (state.activeTab === 'students') await renderStudentsOverviewView(viewRoot, ctx);
     else if (state.activeTab === 'attendance') await renderAttendanceView(viewRoot, ctx);
     else if (state.activeTab === 'followups') await renderFollowupsView(viewRoot, ctx);
     else if (state.activeTab === 'reports') await renderReportsView(viewRoot, ctx);

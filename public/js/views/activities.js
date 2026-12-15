@@ -197,9 +197,21 @@ export async function renderActivitiesView(container, ctx) {
             <input class="input" name="grade_class" value="${escapeHtml(user.grade_class)}" placeholder="例如：五年級(1)班" required />
           </div>
         </div>
-        <div class="form-group">
-          <label>家長聯絡方式 *</label>
-          <input class="input" name="parent_contact" value="${escapeHtml(user.phone)}" placeholder="家長稱呼 + 手機號碼" required />
+        <div class="form-row">
+          <div class="form-group">
+            <label>家長聯絡方式 *</label>
+            <input class="input" name="parent_contact" value="${escapeHtml(user.phone)}" placeholder="家長稱呼 + 手機號碼" required />
+          </div>
+          <div class="form-group">
+            <label>志願次序（供老師公平分配參考）</label>
+            <select class="select" name="priority_rank">
+              <option value="1">第 1 志願（最想報讀）</option>
+              <option value="2">第 2 志願</option>
+              <option value="3">第 3 志願</option>
+              <option value="4">第 4 志願</option>
+              <option value="5">第 5 志願（備選）</option>
+            </select>
+          </div>
         </div>
         <div class="form-group">
           <label>特長／報名備註（選填）</label>
@@ -230,6 +242,7 @@ export async function renderActivitiesView(container, ctx) {
               student_name: fd.get('student_name'),
               grade_class: fd.get('grade_class'),
               parent_contact: fd.get('parent_contact'),
+              priority_rank: Number(fd.get('priority_rank')) || 1,
               note: fd.get('note'),
               allow_clash: allowClash,
             },

@@ -1,6 +1,31 @@
 const { db, createNotification } = require('../db/database');
 const { sendJson, parseBody, requireAuth } = require('./helpers');
-const { findStudentClashesForActivity, detectAllStudentClashes } = require('./schedule');
+const { findStudentClashesForActivity, detectAllStudentClashes, normalizeSchedule } = require('./schedule');
+
+function getStudentStatsMap() {
+  const rows = db.prepare(`
+    SELECT student_id,
+      COUNT(*) AS total_applied,
+      SUM(CASE WHEN status = 'approved' THEN 1 ELSE 0 END) AS approved_count,
+      SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) AS pending_count,
+      SUM(CASE WHEN status = 'waitlisted' THEN 1 ELSE 0 END) AS waitlisted_count,
+      SUM(CASE WHEN status = 'rejected' THEN 1 ELSE 0 END) AS rejected_count
+    FROM registrations
+    WHERE status != 'cancelled'
+    GROUP BY student_id
+  `).all();
+  const map = new Map();
+  for (const r of rows) {
+    map.set(r.student_id, {
+      total_applied: r.total_applied || 0,
+      approved_count: r.approved_count || 0,
+      pending_count: r.pending_count || 0,
+      waitlisted_count: r.waitlisted_count || 0,
+      rejected_count: r.rejected_count || 0,
+    });
+  }
+  return map;
+}
 
 function promoteNextWaitlisted(activityId) {
   const activity = db.prepare('SELECT * FROM activities WHERE id = ?').get(activityId);
@@ -51,6 +76,124 @@ function promoteNextWaitlisted(activityId) {
 
 async function handleRegistrationRoutes(req, res, urlObj) {
   const { pathname } = urlObj;
+
+  // GET /api/registrations/student-overview — 學生報讀進度與公平分配監察（管理員／老師）
+  if (pathname === '/api/registrations/student-overview' && req.method === 'GET') {
+    const user = requireAuth(req, res, urlObj, ['admin', 'teacher']);
+    if (!user) return;
+
+    const weekdayParam = urlObj.searchParams.get('weekday');
+    const weekdayFilter = weekdayParam && weekdayParam !== 'all' ? Number(weekdayParam) : null;
+    const filter = urlObj.searchParams.get('filter') || 'all'; // all | zero_approved | multi_approved | has_pending
+    const keyword = (urlObj.searchParams.get('q') || '').trim().toLowerCase();
+
+    const rows = db.prepare(`
+      SELECT r.id AS registration_id, r.student_id, r.student_name, r.grade_class, r.parent_contact,
+             r.status, r.priority_rank, r.note, r.review_comment, r.created_at,
+             a.id AS activity_id, a.title AS activity_title, a.category, a.teacher_id,
+             a.schedule_text, a.day_of_week, a.start_time, a.end_time, a.capacity,
+             t.name AS teacher_name
+      FROM registrations r
+      JOIN activities a ON a.id = r.activity_id
+      JOIN users t ON t.id = a.teacher_id
+      WHERE r.status != 'cancelled'
+      ORDER BY r.student_id ASC, r.priority_rank ASC, r.created_at ASC
+    `).all();
+
+    const { clashesByRegId } = detectAllStudentClashes(db);
+
+    const byStudent = new Map();
+    for (const r of rows) {
+      const norm = normalizeSchedule(r);
+      if (weekdayFilter && norm.day_of_week !== weekdayFilter) continue;
+
+      if (!byStudent.has(r.student_id)) {
+        byStudent.set(r.student_id, {
+          student_id: r.student_id,
+          student_name: r.student_name,
+          grade_class: r.grade_class,
+          parent_contact: r.parent_contact,
+          total_applied: 0,
+          approved_count: 0,
+          pending_count: 0,
+          waitlisted_count: 0,
+          rejected_count: 0,
+          clash_count: 0,
+          applications: [],
+        });
+      }
+      const st = byStudent.get(r.student_id);
+      const clashes = clashesByRegId.get(r.registration_id) || [];
+      st.total_applied++;
+      if (r.status === 'approved') st.approved_count++;
+      else if (r.status === 'pending') st.pending_count++;
+      else if (r.status === 'waitlisted') st.waitlisted_count++;
+      else if (r.status === 'rejected') st.rejected_count++;
+      if (clashes.length > 0) st.clash_count++;
+
+      st.applications.push({
+        registration_id: r.registration_id,
+        activity_id: r.activity_id,
+        activity_title: r.activity_title,
+        category: r.category,
+        teacher_id: r.teacher_id,
+        teacher_name: r.teacher_name,
+        schedule_text: r.schedule_text,
+        day_of_week: norm.day_of_week,
+        status: r.status,
+        priority_rank: r.priority_rank || 1,
+        review_comment: r.review_comment,
+        clashes,
+        can_review: user.role === 'admin' || r.teacher_id === user.id,
+      });
+    }
+
+    let students = Array.from(byStudent.values()).map((st) => ({
+      ...st,
+      fairness_flag:
+        st.approved_count === 0 && st.total_applied > 0
+          ? 'zero_approved'
+          : st.approved_count >= 2
+          ? 'multi_approved'
+          : 'balanced',
+    }));
+
+    const summary = {
+      totalStudents: students.length,
+      zeroApprovedStudents: students.filter((s) => s.approved_count === 0 && s.total_applied > 0).length,
+      multiApprovedStudents: students.filter((s) => s.approved_count >= 2).length,
+      avgApproved: students.length
+        ? Number((students.reduce((acc, s) => acc + s.approved_count, 0) / students.length).toFixed(1))
+        : 0,
+    };
+
+    if (filter === 'zero_approved') {
+      students = students.filter((s) => s.approved_count === 0 && s.total_applied > 0);
+    } else if (filter === 'multi_approved') {
+      students = students.filter((s) => s.approved_count >= 2);
+    } else if (filter === 'has_pending') {
+      students = students.filter((s) => s.pending_count > 0 || s.waitlisted_count > 0);
+    }
+
+    if (keyword) {
+      students = students.filter(
+        (s) =>
+          s.student_name.toLowerCase().includes(keyword) ||
+          s.grade_class.toLowerCase().includes(keyword)
+      );
+    }
+
+    // 排序：0 錄取且報名最多者排最前，其次多班錄取者，方便教務處優先關顧與平衡名額
+    students.sort((a, b) => {
+      const aZero = a.approved_count === 0 ? 1 : 0;
+      const bZero = b.approved_count === 0 ? 1 : 0;
+      if (aZero !== bZero) return bZero - aZero;
+      if (aZero === 1) return b.total_applied - a.total_applied;
+      return b.approved_count - a.approved_count || b.total_applied - a.total_applied;
+    });
+
+    return sendJson(res, 200, { summary, students });
+  }
 
   // GET /api/registrations/clashes — 偵測所有時間重疊（撞堂）的學生報名組合
   if (pathname === '/api/registrations/clashes' && req.method === 'GET') {
@@ -129,11 +272,19 @@ async function handleRegistrationRoutes(req, res, urlObj) {
     }
 
     const { clashesByRegId } = detectAllStudentClashes(db);
+    const studentStatsMap = getStudentStatsMap();
 
     let registrations = rows.map((r) => ({
       ...r,
       waitlist_rank: r.status === 'waitlisted' ? waitlistRanks.get(r.id) || null : null,
       clashes: clashesByRegId.get(r.id) || [],
+      student_stats: studentStatsMap.get(r.student_id) || {
+        total_applied: 0,
+        approved_count: 0,
+        pending_count: 0,
+        waitlisted_count: 0,
+        rejected_count: 0,
+      },
     }));
 
     if (clashOnly) {
@@ -155,6 +306,7 @@ async function handleRegistrationRoutes(req, res, urlObj) {
     const grade_class = (body.grade_class || user.grade_class || '').trim();
     const parent_contact = (body.parent_contact || user.phone || '').trim();
     const note = (body.note || '').trim();
+    const priority_rank = Math.min(10, Math.max(1, Number(body.priority_rank) || 1));
     const allow_clash = body.allow_clash === true;
 
     if (!activity_id || !student_name) {
@@ -210,11 +362,11 @@ async function handleRegistrationRoutes(req, res, urlObj) {
     const result = db.prepare(`
       INSERT INTO registrations (
         activity_id, student_id, student_name, grade_class, parent_contact,
-        note, status, review_comment, reviewed_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, CASE WHEN ? = 'approved' THEN datetime('now', 'localtime') ELSE NULL END)
+        note, priority_rank, status, review_comment, reviewed_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CASE WHEN ? = 'approved' THEN datetime('now', 'localtime') ELSE NULL END)
     `).run(
       activity_id, student_id, student_name, grade_class, parent_contact,
-      note, initialStatus, reviewComment, initialStatus
+      note, priority_rank, initialStatus, reviewComment, initialStatus
     );
 
     if (initialStatus === 'approved') {

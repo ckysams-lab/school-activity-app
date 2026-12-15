@@ -309,3 +309,23 @@ test('7. CSV 範本下載與活動課程批次匯入功能', async () => {
   assert.equal(impRes.json.activities[0].teacher_name, '蘇婉清老師');
   assert.equal(impRes.json.activities[1].require_approval, 0);
 });
+
+test('8. 學生報讀總覽與公平分配監察（零錄取警示＋星期六篩選）', async () => {
+  const admin = await loginAs('admin');
+
+  // 全學期視角：趙梓軒共報 4 班且 0 錄取，應排在最前面並標記為 zero_approved
+  const allRes = await callApi('GET', '/api/registrations/student-overview', null, admin.token);
+  assert.equal(allRes.statusCode, 200);
+  assert.equal(allRes.json.summary.zeroApprovedStudents, 1);
+  assert.equal(allRes.json.students[0].student_name, '趙梓軒');
+  assert.equal(allRes.json.students[0].fairness_flag, 'zero_approved');
+  assert.equal(allRes.json.students[0].approved_count, 0);
+  assert.equal(allRes.json.students[0].total_applied, 4);
+
+  // 僅檢視星期六（weekday=6）且只看零錄取學生
+  const satRes = await callApi('GET', '/api/registrations/student-overview?weekday=6&filter=zero_approved', null, admin.token);
+  assert.equal(satRes.statusCode, 200);
+  assert.equal(satRes.json.students.length, 1);
+  assert.equal(satRes.json.students[0].student_name, '趙梓軒');
+  assert.equal(satRes.json.students[0].applications.length, 2);
+});

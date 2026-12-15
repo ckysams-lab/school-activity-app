@@ -146,11 +146,21 @@ export async function renderRegistrationsView(container, ctx) {
                 ${isStaff ? `
                   <td>
                     <strong>${escapeHtml(r.student_name)}</strong>
-                    <div style="font-size:12px; color:var(--text-muted);">${escapeHtml(r.grade_class)}</div>
+                    <div style="font-size:12px; color:var(--text-muted);">${escapeHtml(r.grade_class)} · 第 ${r.priority_rank || 1} 志願</div>
+                    ${r.student_stats ? (
+                      r.student_stats.approved_count === 0
+                        ? `<div style="margin-top:4px;"><span class="pill pill-pending">🌟 目前 0 錄取（共報 ${r.student_stats.total_applied} 班）</span></div>`
+                        : r.student_stats.approved_count >= 2
+                        ? `<div style="margin-top:4px;"><span class="pill pill-waitlisted">⚖ 已錄取 ${r.student_stats.approved_count} 班（共報 ${r.student_stats.total_applied} 班）</span></div>`
+                        : `<div style="font-size:11.5px; color:var(--text-muted); margin-top:2px;">已錄取 ${r.student_stats.approved_count} / 共報 ${r.student_stats.total_applied} 班</div>`
+                    ) : ''}
                   </td>
                   <td>${escapeHtml(r.parent_contact || '-')}</td>
                 ` : `
-                  <td>${escapeHtml(r.teacher_name)}</td>
+                  <td>
+                    <div>${escapeHtml(r.teacher_name)}</div>
+                    <div style="font-size:12px; color:var(--text-muted);">第 ${r.priority_rank || 1} 志願</div>
+                  </td>
                 `}
                 <td>
                   <div style="display:flex; flex-direction:column; gap:5px; align-items:flex-start;">
@@ -206,11 +216,24 @@ export async function renderRegistrationsView(container, ctx) {
   function openReviewModal(reg, action) {
     const label = action === 'approve' ? '通過錄取' : '駁回申請';
     const clashes = reg.clashes || [];
+    const st = reg.student_stats;
+    const fairnessBanner = st
+      ? st.approved_count === 0
+        ? `<div style="background:var(--warning-soft); border:1px solid #fcd34d; color:#92400e; border-radius:var(--radius-sm); padding:8px 10px; font-size:12.5px; margin-bottom:12px;">
+            🌟 <strong>公平分配提示：</strong>該學生共報名 <strong>${st.total_applied}</strong> 班（此班為第 ${reg.priority_rank || 1} 志願），目前 <strong>尚未錄取任何課程（0 錄取）</strong>，建議優先考慮！
+          </div>`
+        : st.approved_count >= 2
+        ? `<div style="background:var(--purple-soft); border:1px solid #ddd6fe; color:#5b21b6; border-radius:var(--radius-sm); padding:8px 10px; font-size:12.5px; margin-bottom:12px;">
+            ⚖ <strong>名額平衡提示：</strong>該學生目前已經錄取 <strong>${st.approved_count}</strong> 門活動課程（共報 ${st.total_applied} 班），請留意把名額保留予尚未錄取的同學。
+          </div>`
+        : ''
+      : '';
     const html = `
       <p style="font-size:13.5px; margin-bottom:14px;">
         學生：<strong>${escapeHtml(reg.student_name)}</strong>（${escapeHtml(reg.grade_class)}）<br/>
-        課程：<strong>${escapeHtml(reg.activity_title)}</strong>（${escapeHtml(reg.schedule_text)}）
+        課程：<strong>${escapeHtml(reg.activity_title)}</strong>（${escapeHtml(reg.schedule_text)} · 第 ${reg.priority_rank || 1} 志願）
       </p>
+      ${fairnessBanner}
       ${clashes.length && action === 'approve' ? `
         <div class="clash-inline-warn" style="margin-bottom:14px;">
           ⚠ <strong>撞堂警告：</strong>該學生同時報讀了時間重疊的 ${clashes.map((c) => `《${escapeHtml(c.activity_title)}》（${REG_STATUS_LABELS[c.registration_status]}）`).join('、')}。
