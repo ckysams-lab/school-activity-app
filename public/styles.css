@@ -511,6 +511,36 @@ button {
 .pill-cancelled, .pill-completed, .pill-default { background: #f1f5f9; color: var(--text-muted); }
 .pill-category, .pill-progress, .pill-reminder { background: var(--primary-soft); color: var(--primary); }
 .pill-parent_contact { background: #ecfeff; color: #0891b2; }
+.pill-clash { background: #fee2e2; color: #b91c1c; border: 1px solid #fca5a5; }
+
+.clash-alert-box {
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  border-left: 4px solid #dc2626;
+  border-radius: var(--radius);
+  padding: 16px 18px;
+  margin-bottom: 18px;
+}
+
+.clash-alert-title {
+  color: #991b1b;
+  font-weight: 700;
+  font-size: 15px;
+  margin-bottom: 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.clash-inline-warn {
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #b91c1c;
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+  font-size: 12.5px;
+  font-weight: 500;
+}
 
 /* Activity Card */
 .activity-card {

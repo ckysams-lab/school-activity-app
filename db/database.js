@@ -48,6 +48,9 @@ function initSchema() {
       teacher_id INTEGER NOT NULL,
       location TEXT DEFAULT '',
       schedule_text TEXT DEFAULT '',
+      day_of_week INTEGER,
+      start_time TEXT DEFAULT '',
+      end_time TEXT DEFAULT '',
       start_date TEXT DEFAULT '',
       end_date TEXT DEFAULT '',
       capacity INTEGER NOT NULL DEFAULT 20,
@@ -129,6 +132,18 @@ function initSchema() {
       FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     );
   `);
+
+  // Safe migration for existing databases missing structured schedule columns
+  const cols = db.prepare('PRAGMA table_info(activities)').all().map((c) => c.name);
+  if (!cols.includes('day_of_week')) {
+    db.exec('ALTER TABLE activities ADD COLUMN day_of_week INTEGER;');
+  }
+  if (!cols.includes('start_time')) {
+    db.exec("ALTER TABLE activities ADD COLUMN start_time TEXT DEFAULT '';");
+  }
+  if (!cols.includes('end_time')) {
+    db.exec("ALTER TABLE activities ADD COLUMN end_time TEXT DEFAULT '';");
+  }
 }
 
 function createNotification(userId, title, content) {

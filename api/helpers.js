@@ -10,7 +10,7 @@ function sendJson(res, statusCode, payload) {
 }
 
 function sendCsv(res, filename, csvContent) {
-  // Add UTF-8 BOM so Microsoft Excel displays Chinese characters cleanly
+  // 加入 UTF-8 BOM 確保 Microsoft Excel 開啟繁體中文不亂碼
   const bom = '\uFEFF';
   res.writeHead(200, {
     'Content-Type': 'text/csv; charset=utf-8',
@@ -34,7 +34,7 @@ function parseBody(req) {
     req.on('data', (chunk) => {
       raw += chunk;
       if (raw.length > 2 * 1024 * 1024) {
-        reject(new Error('请求体过大'));
+        reject(new Error('請求內容過大'));
         req.destroy();
       }
     });
@@ -43,7 +43,7 @@ function parseBody(req) {
       try {
         resolve(JSON.parse(raw));
       } catch {
-        reject(new Error('无效的 JSON 请求体'));
+        reject(new Error('無效的 JSON 請求格式'));
       }
     });
     req.on('error', reject);
@@ -79,11 +79,11 @@ function getCurrentUser(req, urlObj) {
 function requireAuth(req, res, urlObj, roles = null) {
   const user = getCurrentUser(req, urlObj);
   if (!user) {
-    sendJson(res, 401, { error: '请先登录系统' });
+    sendJson(res, 401, { error: '請先登入系統' });
     return null;
   }
   if (roles && !roles.includes(user.role)) {
-    sendJson(res, 403, { error: '当前账号角色无权执行此操作' });
+    sendJson(res, 403, { error: '目前帳號角色無權執行此操作' });
     return null;
   }
   return user;

@@ -1,84 +1,122 @@
-import { apiRequest, getToken, escapeHtml } from '../api.js';
+import { apiRequest, getToken, escapeHtml, REG_STATUS_LABELS } from '../api.js';
 
 export async function renderReportsView(container) {
-  const { kpis, activityBreakdown } = await apiRequest('/api/reports/overview');
+  const { kpis, activityBreakdown, clashPairs } = await apiRequest('/api/reports/overview');
   const token = encodeURIComponent(getToken());
 
   container.innerHTML = `
     <div class="page-header">
       <div>
-        <h2>数据统计与报表导出</h2>
-        <div class="page-subtitle">全局查看各活动课程的录取率、候补积压、出勤统计，并支持一键导出 Excel 兼容 CSV 报表</div>
+        <h2>數據統計、撞堂總覽與報表匯出</h2>
+        <div class="page-subtitle">全局查看各活動課程的錄取率、候補積壓、學生撞堂衝突及出席統計，並支援一鍵匯出 Excel 相容 CSV 報表</div>
       </div>
       <div style="display:flex; gap:10px; flex-wrap:wrap;">
-        <a class="btn btn-primary" href="/api/exports/registrations.csv?token=${token}" download>导出报名名单 (CSV)</a>
-        <a class="btn btn-secondary" href="/api/exports/attendance.csv?token=${token}" download>导出考勤记录 (CSV)</a>
+        <a class="btn btn-primary" href="/api/exports/registrations.csv?token=${token}" download>匯出報名名單 (CSV)</a>
+        <a class="btn btn-secondary" href="/api/exports/attendance.csv?token=${token}" download>匯出考勤紀錄 (CSV)</a>
       </div>
     </div>
 
     <div class="kpi-grid">
       <div class="kpi-card">
-        <div class="kpi-label">活动课程总数</div>
+        <div class="kpi-label">活動課程總數</div>
         <div class="kpi-value">${kpis.totalActivities}</div>
-        <div class="kpi-sub">开放报名中 ${kpis.openActivities} 门</div>
+        <div class="kpi-sub">開放報名中 ${kpis.openActivities} 門</div>
       </div>
       <div class="kpi-card">
-        <div class="kpi-label">已录取学生人次</div>
+        <div class="kpi-label">已錄取學生人次</div>
         <div class="kpi-value" style="color:var(--success);">${kpis.approvedCount}</div>
-        <div class="kpi-sub">待审核 ${kpis.pendingCount} · 候补 ${kpis.waitlistedCount}</div>
+        <div class="kpi-sub">待審核 ${kpis.pendingCount} · 候補 ${kpis.waitlistedCount}</div>
       </div>
       <div class="kpi-card">
-        <div class="kpi-label">整体平均出勤率</div>
+        <div class="kpi-label">偵測到撞堂衝突</div>
+        <div class="kpi-value" style="color:${kpis.clashCount > 0 ? 'var(--danger)' : 'var(--success)'};">${kpis.clashCount}</div>
+        <div class="kpi-sub">${kpis.clashCount > 0 ? '請前往「報名與撞堂」跟進' : '目前無時間衝突'}</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">整體平均出席率</div>
         <div class="kpi-value" style="color:var(--primary);">${kpis.overallAttendanceRate}%</div>
-        <div class="kpi-sub">含正常出勤与迟到</div>
+        <div class="kpi-sub">含正常出席與遲到</div>
       </div>
       <div class="kpi-card">
-        <div class="kpi-label">待处理后续跟进</div>
+        <div class="kpi-label">待處理後續跟進</div>
         <div class="kpi-value" style="color:var(--warning);">${kpis.openFollowups}</div>
-        <div class="kpi-sub">课堂任务 / 提醒 / 沟通</div>
+        <div class="kpi-sub">課堂任務／提醒／聯絡</div>
       </div>
     </div>
 
+    ${clashPairs?.length ? `
+      <div class="clash-alert-box">
+        <div class="clash-alert-title">⚠ 學生課程撞堂衝突明細（共 ${clashPairs.length} 組）</div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>學生姓名</th>
+                <th>年級班別</th>
+                <th>衝突時段</th>
+                <th>課程 A</th>
+                <th>課程 B</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${clashPairs.map((c) => `
+                <tr>
+                  <td><strong>${escapeHtml(c.student_name)}</strong></td>
+                  <td>${escapeHtml(c.grade_class)}</td>
+                  <td><span class="pill pill-clash">${escapeHtml(c.weekday_label || '時間重疊')}</span></td>
+                  <td>${escapeHtml(c.class_a.title)}（${escapeHtml(c.class_a.schedule_text)} · ${REG_STATUS_LABELS[c.class_a.status]}）</td>
+                  <td>${escapeHtml(c.class_b.title)}（${escapeHtml(c.class_b.schedule_text)} · ${REG_STATUS_LABELS[c.class_b.status]}）</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    ` : ''}
+
     <div class="card">
-      <h3 style="font-size:16px; margin-bottom:14px;">各活动课程运行明细</h3>
+      <h3 style="font-size:16px; margin-bottom:14px;">各活動課程運行明細</h3>
       <div class="table-wrap">
         ${activityBreakdown.length ? `
           <table>
             <thead>
               <tr>
-                <th>活动课程</th>
-                <th>类别</th>
-                <th>负责老师</th>
-                <th>录取 / 名额</th>
-                <th>待审 / 候补</th>
-                <th>已排课次</th>
-                <th>平均出勤率</th>
-                <th>单项导出</th>
+                <th>活動課程</th>
+                <th>上課時段</th>
+                <th>負責老師</th>
+                <th>錄取／名額</th>
+                <th>待審／候補</th>
+                <th>已排課次</th>
+                <th>平均出席率</th>
+                <th>單項匯出</th>
               </tr>
             </thead>
             <tbody>
               ${activityBreakdown.map((a) => `
                 <tr>
-                  <td><strong>${escapeHtml(a.title)}</strong></td>
-                  <td><span class="pill pill-category">${escapeHtml(a.category)}</span></td>
+                  <td>
+                    <strong>${escapeHtml(a.title)}</strong>
+                    <div><span class="pill pill-category">${escapeHtml(a.category)}</span></div>
+                  </td>
+                  <td style="font-size:12.5px;">${escapeHtml(a.schedule_text || '-')}</td>
                   <td>${escapeHtml(a.teacher_name)}</td>
                   <td><strong>${a.approved_count}</strong> / ${a.capacity}</td>
                   <td>${a.pending_count} / ${a.waitlisted_count}</td>
-                  <td>${a.session_count} 节</td>
+                  <td>${a.session_count} 節</td>
                   <td>
                     <span class="pill ${a.attendance_rate === null ? 'pill-default' : a.attendance_rate >= 80 ? 'pill-approved' : 'pill-absent'}">
-                      ${a.attendance_rate === null ? '暂无点名' : `${a.attendance_rate}%`}
+                      ${a.attendance_rate === null ? '暫無點名' : `${a.attendance_rate}%`}
                     </span>
                   </td>
                   <td style="white-space:nowrap;">
-                    <a class="btn btn-secondary btn-sm" href="/api/exports/registrations.csv?activity_id=${a.id}&token=${token}" download>名单</a>
+                    <a class="btn btn-secondary btn-sm" href="/api/exports/registrations.csv?activity_id=${a.id}&token=${token}" download>名單</a>
                     <a class="btn btn-secondary btn-sm" href="/api/exports/attendance.csv?activity_id=${a.id}&token=${token}" download>考勤</a>
                   </td>
                 </tr>
               `).join('')}
             </tbody>
           </table>
-        ` : `<div class="empty-state">暂无课程统计数据</div>`}
+        ` : `<div class="empty-state">暫無課程統計數據</div>`}
       </div>
     </div>
   `;

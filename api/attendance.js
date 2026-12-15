@@ -4,7 +4,6 @@ const { sendJson, parseBody, requireAuth } = require('./helpers');
 async function handleAttendanceRoutes(req, res, urlObj) {
   const { pathname } = urlObj;
 
-  // GET /api/attendance/session/:sessionId — roster + attendance status for a session
   const sessionMatch = pathname.match(/^\/api\/attendance\/session\/(\d+)$/);
   if (sessionMatch && req.method === 'GET') {
     const user = requireAuth(req, res, urlObj);
@@ -17,7 +16,7 @@ async function handleAttendanceRoutes(req, res, urlObj) {
       WHERE s.id = ?
     `).get(sessionId);
 
-    if (!session) return sendJson(res, 404, { error: '课次不存在' });
+    if (!session) return sendJson(res, 404, { error: '課次不存在' });
 
     const roster = db.prepare(`
       SELECT r.student_id, r.student_name, r.grade_class, r.parent_contact,
@@ -32,7 +31,6 @@ async function handleAttendanceRoutes(req, res, urlObj) {
     return sendJson(res, 200, { session, roster });
   }
 
-  // POST /api/attendance/session/:sessionId — batch mark attendance (teacher/admin)
   if (sessionMatch && req.method === 'POST') {
     const user = requireAuth(req, res, urlObj, ['admin', 'teacher']);
     if (!user) return;
@@ -43,9 +41,9 @@ async function handleAttendanceRoutes(req, res, urlObj) {
       WHERE s.id = ?
     `).get(sessionId);
 
-    if (!session) return sendJson(res, 404, { error: '课次不存在' });
+    if (!session) return sendJson(res, 404, { error: '課次不存在' });
     if (user.role === 'teacher' && session.teacher_id !== user.id) {
-      return sendJson(res, 403, { error: '只能为自己负责的课程记录考勤' });
+      return sendJson(res, 403, { error: '只能為自己負責的課程紀錄考勤' });
     }
 
     const body = await parseBody(req);
@@ -68,8 +66,8 @@ async function handleAttendanceRoutes(req, res, urlObj) {
       if (item.status === 'absent') {
         createNotification(
           Number(item.student_id),
-          '课程缺勤提醒',
-          `您在《${session.activity_title}》${session.session_date}（${session.topic}）中被记为缺勤，如有特殊情况请联系任课老师。`
+          '課程缺勤提醒',
+          `您在《${session.activity_title}》${session.session_date}（${session.topic}）中被記為缺勤，如有特殊情況請聯絡任課老師。`
         );
       }
     }
@@ -77,7 +75,6 @@ async function handleAttendanceRoutes(req, res, urlObj) {
     return sendJson(res, 200, { ok: true, saved });
   }
 
-  // POST /api/attendance/leave-request — student submits leave for a session
   if (pathname === '/api/attendance/leave-request' && req.method === 'POST') {
     const user = requireAuth(req, res, urlObj, ['student']);
     if (!user) return;
@@ -86,7 +83,7 @@ async function handleAttendanceRoutes(req, res, urlObj) {
     const sessionId = Number(body.session_id);
     const leaveReason = (body.leave_reason || '').trim();
     if (!sessionId || !leaveReason) {
-      return sendJson(res, 400, { error: '请选择课次并填写请假原因' });
+      return sendJson(res, 400, { error: '請選擇課次並填寫請假原因' });
     }
 
     const session = db.prepare(`
@@ -94,14 +91,14 @@ async function handleAttendanceRoutes(req, res, urlObj) {
       FROM class_sessions s JOIN activities a ON a.id = s.activity_id
       WHERE s.id = ?
     `).get(sessionId);
-    if (!session) return sendJson(res, 404, { error: '课次不存在' });
+    if (!session) return sendJson(res, 404, { error: '課次不存在' });
 
     const approved = db.prepare(`
       SELECT id FROM registrations
       WHERE activity_id = ? AND student_id = ? AND status = 'approved'
     `).get(session.activity_id, user.id);
     if (!approved) {
-      return sendJson(res, 403, { error: '仅已录取该课程的学生可提交请假申请' });
+      return sendJson(res, 403, { error: '僅已錄取該課程的學生可提交請假申請' });
     }
 
     db.prepare(`
@@ -109,18 +106,17 @@ async function handleAttendanceRoutes(req, res, urlObj) {
       VALUES (?, ?, ?, 'leave', ?, ?, datetime('now', 'localtime'))
       ON CONFLICT(session_id, student_id)
       DO UPDATE SET status = 'leave', leave_reason = excluded.leave_reason, updated_at = datetime('now', 'localtime')
-    `).run(sessionId, session.activity_id, user.id, `学生/家长请假：${leaveReason}`, user.id);
+    `).run(sessionId, session.activity_id, user.id, `學生／家長請假：${leaveReason}`, user.id);
 
     createNotification(
       session.teacher_id,
-      '学生请假通知',
-      `${user.grade_class} ${user.name} 申请《${session.activity_title}》${session.session_date} 请假，原因：${leaveReason}`
+      '學生請假通知',
+      `${user.grade_class} ${user.name} 申請《${session.activity_title}》${session.session_date} 請假，原因：${leaveReason}`
     );
 
     return sendJson(res, 200, { ok: true });
   }
 
-  // GET /api/attendance/summary — attendance stats per activity & student
   if (pathname === '/api/attendance/summary' && req.method === 'GET') {
     const user = requireAuth(req, res, urlObj);
     if (!user) return;

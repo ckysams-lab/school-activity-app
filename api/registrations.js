@@ -1,5 +1,6 @@
 const { db, createNotification } = require('../db/database');
 const { sendJson, parseBody, requireAuth } = require('./helpers');
+const { findStudentClashesForActivity, detectAllStudentClashes } = require('./schedule');
 
 function promoteNextWaitlisted(activityId) {
   const activity = db.prepare('SELECT * FROM activities WHERE id = ?').get(activityId);
@@ -22,8 +23,8 @@ function promoteNextWaitlisted(activityId) {
 
   const targetStatus = activity.require_approval ? 'pending' : 'approved';
   const comment = activity.require_approval
-    ? '名额空出，已从候补自动递补至待审核队列'
-    : '名额空出，已从候补自动递补并通过报名';
+    ? '名額空出，已從候補自動遞補至待審核隊列'
+    : '名額空出，已從候補自動遞補並正式錄取';
 
   db.prepare(`
     UPDATE registrations
@@ -33,15 +34,15 @@ function promoteNextWaitlisted(activityId) {
 
   createNotification(
     nextWait.student_id,
-    '候补自动递补通知',
-    `《${activity.title}》出现空余名额，您已从候补名单自动递补，当前状态：${targetStatus === 'approved' ? '已正式录取' : '待老师审核'}。`
+    '候補自動遞補通知',
+    `《${activity.title}》出現空餘名額，您已從候補名單自動遞補，目前狀態：${targetStatus === 'approved' ? '已正式錄取' : '待老師審核'}。`
   );
 
   if (targetStatus === 'pending') {
     createNotification(
       activity.teacher_id,
-      '候补递补待审核',
-      `《${activity.title}》候补学生 ${nextWait.student_name} 已自动递补进入待审核列表，请及时处理。`
+      '候補遞補待審核',
+      `《${activity.title}》候補學生 ${nextWait.student_name} 已自動遞補進入待審核清單，請及時處理。`
     );
   }
 
@@ -51,6 +52,19 @@ function promoteNextWaitlisted(activityId) {
 async function handleRegistrationRoutes(req, res, urlObj) {
   const { pathname } = urlObj;
 
+  // GET /api/registrations/clashes — 偵測所有時間重疊（撞堂）的學生報名組合
+  if (pathname === '/api/registrations/clashes' && req.method === 'GET') {
+    const user = requireAuth(req, res, urlObj);
+    if (!user) return;
+
+    const scopeTeacherId = user.role === 'teacher' ? user.id : null;
+    let { clashPairs } = detectAllStudentClashes(db, scopeTeacherId);
+    if (user.role === 'student') {
+      clashPairs = clashPairs.filter((p) => p.student_id === user.id);
+    }
+    return sendJson(res, 200, { clashes: clashPairs, total: clashPairs.length });
+  }
+
   // GET /api/registrations
   if (pathname === '/api/registrations' && req.method === 'GET') {
     const user = requireAuth(req, res, urlObj);
@@ -58,6 +72,7 @@ async function handleRegistrationRoutes(req, res, urlObj) {
 
     const activityId = urlObj.searchParams.get('activity_id');
     const status = urlObj.searchParams.get('status');
+    const clashOnly = urlObj.searchParams.get('clash_only') === '1';
 
     let sql = `
       SELECT r.*, a.title AS activity_title, a.category AS activity_category,
@@ -101,7 +116,6 @@ async function handleRegistrationRoutes(req, res, urlObj) {
 
     const rows = db.prepare(sql).all(...params);
 
-    // Compute waitlist rank for waitlisted rows
     const waitlistRanks = new Map();
     const allWaitlisted = db.prepare(`
       SELECT id, activity_id FROM registrations
@@ -114,15 +128,22 @@ async function handleRegistrationRoutes(req, res, urlObj) {
       waitlistRanks.set(w.id, perActCounter[w.activity_id]);
     }
 
-    const registrations = rows.map((r) => ({
+    const { clashesByRegId } = detectAllStudentClashes(db);
+
+    let registrations = rows.map((r) => ({
       ...r,
       waitlist_rank: r.status === 'waitlisted' ? waitlistRanks.get(r.id) || null : null,
+      clashes: clashesByRegId.get(r.id) || [],
     }));
+
+    if (clashOnly) {
+      registrations = registrations.filter((r) => r.clashes.length > 0);
+    }
 
     return sendJson(res, 200, { registrations });
   }
 
-  // POST /api/registrations (student registers for an activity)
+  // POST /api/registrations
   if (pathname === '/api/registrations' && req.method === 'POST') {
     const user = requireAuth(req, res, urlObj, ['student', 'admin']);
     if (!user) return;
@@ -134,15 +155,16 @@ async function handleRegistrationRoutes(req, res, urlObj) {
     const grade_class = (body.grade_class || user.grade_class || '').trim();
     const parent_contact = (body.parent_contact || user.phone || '').trim();
     const note = (body.note || '').trim();
+    const allow_clash = body.allow_clash === true;
 
     if (!activity_id || !student_name) {
-      return sendJson(res, 400, { error: '请选择活动课程并填写学生姓名' });
+      return sendJson(res, 400, { error: '請選擇活動課程並填寫學生姓名' });
     }
 
     const activity = db.prepare('SELECT * FROM activities WHERE id = ?').get(activity_id);
-    if (!activity) return sendJson(res, 404, { error: '活动课程不存在' });
+    if (!activity) return sendJson(res, 404, { error: '活動課程不存在' });
     if (activity.status !== 'open') {
-      return sendJson(res, 400, { error: '该活动当前未开放报名' });
+      return sendJson(res, 400, { error: '該活動目前未開放報名' });
     }
 
     const existing = db.prepare(`
@@ -151,7 +173,18 @@ async function handleRegistrationRoutes(req, res, urlObj) {
     `).get(activity_id, student_id);
 
     if (existing) {
-      return sendJson(res, 409, { error: '您已报名该课程，无需重复提交' });
+      return sendJson(res, 409, { error: '您已報名此課程，無需重複提交' });
+    }
+
+    // 時間衝突（撞堂）偵測
+    const clashes = findStudentClashesForActivity(db, student_id, activity);
+    if (clashes.length > 0 && !allow_clash) {
+      const clashNames = clashes.map((c) => `《${c.activity_title}》（${c.schedule_text}）`).join('、');
+      return sendJson(res, 409, {
+        error: `偵測到上課時間衝突（撞堂）：與您已報名的 ${clashNames} 時間重疊。`,
+        code: 'TIME_CLASH',
+        clashes,
+      });
     }
 
     const approvedCount = db.prepare(
@@ -162,12 +195,16 @@ async function handleRegistrationRoutes(req, res, urlObj) {
     let reviewComment = '';
     if (approvedCount >= activity.capacity) {
       initialStatus = 'waitlisted';
-      reviewComment = '名额已满，系统自动排入候补队列';
-    } else if (activity.require_approval) {
+      reviewComment = '名額已滿，系統自動排入候補隊列';
+    } else if (activity.require_approval || clashes.length > 0) {
+      // 即使原課程免審核，如存在撞堂亦自動轉為「待審核」以便老師／教務把關
       initialStatus = 'pending';
+      if (clashes.length > 0) {
+        reviewComment = `系統偵測到與 ${clashes.map((c) => `《${c.activity_title}》`).join('、')} 時間重疊，請老師審核確認`;
+      }
     } else {
       initialStatus = 'approved';
-      reviewComment = '免审核自动录取';
+      reviewComment = '免審核自動錄取';
     }
 
     const result = db.prepare(`
@@ -183,53 +220,55 @@ async function handleRegistrationRoutes(req, res, urlObj) {
     if (initialStatus === 'approved') {
       createNotification(
         student_id,
-        '报名成功通知',
-        `您已成功报名《${activity.title}》（${activity.schedule_text}，${activity.location}）。`
+        '報名成功通知',
+        `您已成功報名《${activity.title}》（${activity.schedule_text}，${activity.location}）。`
       );
     } else if (initialStatus === 'waitlisted') {
       createNotification(
         student_id,
-        '已进入候补队列',
-        `《${activity.title}》当前名额已满，您已进入候补队列，若有名额空出将自动为您递补。`
+        '已進入候補隊列',
+        `《${activity.title}》目前名額已滿，您已進入候補隊列，如有名額空出將自動為您遞補。`
       );
     } else {
       createNotification(
         activity.teacher_id,
-        '收到新的课程报名申请',
-        `${grade_class} ${student_name} 报名了《${activity.title}》，请前往报名管理页面审核。`
+        clashes.length > 0 ? '偵測到學生撞堂報名（待審核）' : '收到新的課程報名申請',
+        `${grade_class} ${student_name} 報名了《${activity.title}》${clashes.length > 0 ? `（⚠ 與已報課程 ${clashes.map((c) => `《${c.activity_title}》`).join('、')} 撞堂）` : ''}，請前往報名管理頁面審核。`
       );
     }
 
     const created = db.prepare('SELECT * FROM registrations WHERE id = ?').get(Number(result.lastInsertRowid));
-    return sendJson(res, 201, { registration: created, status: initialStatus });
+    return sendJson(res, 201, { registration: created, status: initialStatus, clashes });
   }
 
-  // POST /api/registrations/:id/review (teacher or admin approves/rejects/waitlists)
+  // POST /api/registrations/:id/review
   const reviewMatch = pathname.match(/^\/api\/registrations\/(\d+)\/review$/);
   if (reviewMatch && req.method === 'POST') {
     const user = requireAuth(req, res, urlObj, ['admin', 'teacher']);
     if (!user) return;
     const regId = Number(reviewMatch[1]);
     const reg = db.prepare(`
-      SELECT r.*, a.title AS activity_title, a.teacher_id, a.capacity
+      SELECT r.*, a.title AS activity_title, a.teacher_id, a.capacity,
+             a.schedule_text, a.day_of_week, a.start_time, a.end_time, a.start_date, a.end_date
       FROM registrations r JOIN activities a ON a.id = r.activity_id
       WHERE r.id = ?
     `).get(regId);
 
-    if (!reg) return sendJson(res, 404, { error: '报名记录不存在' });
+    if (!reg) return sendJson(res, 404, { error: '報名紀錄不存在' });
     if (user.role === 'teacher' && reg.teacher_id !== user.id) {
-      return sendJson(res, 403, { error: '只能审核自己负责课程的报名' });
+      return sendJson(res, 403, { error: '只能審核自己負責課程的報名' });
     }
 
     const body = await parseBody(req);
-    const action = body.action; // 'approve' | 'reject' | 'waitlist'
+    const action = body.action;
     const review_comment = (body.review_comment || '').trim();
+    const force_approve = body.force_approve === true;
 
     if (!['approve', 'reject', 'waitlist'].includes(action)) {
-      return sendJson(res, 400, { error: '不支持的审核操作' });
+      return sendJson(res, 400, { error: '不支援的審核操作' });
     }
 
-    let nextStatus = action === 'approve' ? 'approved' : action === 'reject' ? 'rejected' : 'waitlisted';
+    const nextStatus = action === 'approve' ? 'approved' : action === 'reject' ? 'rejected' : 'waitlisted';
     const wasApproved = reg.status === 'approved';
 
     if (nextStatus === 'approved' && !wasApproved) {
@@ -239,7 +278,19 @@ async function handleRegistrationRoutes(req, res, urlObj) {
 
       if (approvedCount >= reg.capacity) {
         return sendJson(res, 400, {
-          error: `该课程已达名额上限（${reg.capacity}人），无法直接通过。可先将其保留在候补队列或提高课程名额。`,
+          error: `該課程已達名額上限（${reg.capacity}人），無法直接通過。可先保留在候補隊列或調高課程名額。`,
+        });
+      }
+
+      // 檢查該學生是否已在其他撞堂課程中被正式錄取
+      const targetAct = { ...reg, id: reg.activity_id };
+      const approvedClashes = findStudentClashesForActivity(db, reg.student_id, targetAct, ['approved']);
+      if (approvedClashes.length > 0 && !force_approve) {
+        const names = approvedClashes.map((c) => `《${c.activity_title}》（${c.schedule_text}）`).join('、');
+        return sendJson(res, 409, {
+          error: `該學生已被撞堂課程 ${names} 正式錄取，若強行通過將導致同時段雙重錄取。`,
+          code: 'APPROVED_CLASH',
+          clashes: approvedClashes,
         });
       }
     }
@@ -251,15 +302,15 @@ async function handleRegistrationRoutes(req, res, urlObj) {
     `).run(nextStatus, review_comment, user.id, regId);
 
     const statusLabel = {
-      approved: '已通过录取',
-      rejected: '未通过审核',
-      waitlisted: '已调整至候补队列',
+      approved: '已通過錄取',
+      rejected: '未通過審核',
+      waitlisted: '已調整至候補隊列',
     }[nextStatus];
 
     createNotification(
       reg.student_id,
-      `报名审核结果：${statusLabel}`,
-      `您报名的《${reg.activity_title}》审核结果为：${statusLabel}。${review_comment ? `审核说明：${review_comment}` : ''}`
+      `報名審核結果：${statusLabel}`,
+      `您報名的《${reg.activity_title}》審核結果為：${statusLabel}。${review_comment ? `審核說明：${review_comment}` : ''}`
     );
 
     let promoted = null;
@@ -270,7 +321,7 @@ async function handleRegistrationRoutes(req, res, urlObj) {
     return sendJson(res, 200, { ok: true, status: nextStatus, promoted });
   }
 
-  // POST /api/registrations/:id/cancel (student cancels own, or admin/teacher cancels)
+  // POST /api/registrations/:id/cancel
   const cancelMatch = pathname.match(/^\/api\/registrations\/(\d+)\/cancel$/);
   if (cancelMatch && req.method === 'POST') {
     const user = requireAuth(req, res, urlObj);
@@ -282,17 +333,17 @@ async function handleRegistrationRoutes(req, res, urlObj) {
       WHERE r.id = ?
     `).get(regId);
 
-    if (!reg) return sendJson(res, 404, { error: '报名记录不存在' });
+    if (!reg) return sendJson(res, 404, { error: '報名紀錄不存在' });
     if (user.role === 'student' && reg.student_id !== user.id) {
-      return sendJson(res, 403, { error: '无权取消他人的报名' });
+      return sendJson(res, 403, { error: '無權取消他人的報名' });
     }
     if (user.role === 'teacher' && reg.teacher_id !== user.id) {
-      return sendJson(res, 403, { error: '无权操作非本人负责的课程报名' });
+      return sendJson(res, 403, { error: '無權操作非本人負責的課程報名' });
     }
 
     const wasApproved = reg.status === 'approved';
     db.prepare(`
-      UPDATE registrations SET status = 'cancelled', review_comment = '已取消报名' WHERE id = ?
+      UPDATE registrations SET status = 'cancelled', review_comment = '已取消報名' WHERE id = ?
     `).run(regId);
 
     let promoted = null;

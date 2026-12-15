@@ -28,60 +28,64 @@ function seedIfEmpty(force = false) {
   const defaultPass = hashPassword('123456');
   const adminPass = hashPassword(process.env.ADMIN_PASSWORD || '123456');
 
-  const adminId = insertUser.run('admin', adminPass, '陈教务（管理员）', 'admin', '教务处', '13800000001').lastInsertRowid;
-  const teacher1Id = insertUser.run('teacher_lin', defaultPass, '林明远老师', 'teacher', '科技教研组', '13800001001').lastInsertRowid;
-  const teacher2Id = insertUser.run('teacher_su', defaultPass, '苏婉清老师', 'teacher', '艺术教研组', '13800001002').lastInsertRowid;
-  const teacher3Id = insertUser.run('teacher_zhou', defaultPass, '周健强老师', 'teacher', '体育教研组', '13800001003').lastInsertRowid;
+  const adminId = insertUser.run('admin', adminPass, '陳教務（管理員）', 'admin', '教務處', '13800000001').lastInsertRowid;
+  const teacher1Id = insertUser.run('teacher_lin', defaultPass, '林明遠老師', 'teacher', '科技教研組', '13800001001').lastInsertRowid;
+  const teacher2Id = insertUser.run('teacher_su', defaultPass, '蘇婉清老師', 'teacher', '藝術教研組', '13800001002').lastInsertRowid;
+  const teacher3Id = insertUser.run('teacher_zhou', defaultPass, '周健強老師', 'teacher', '體育教研組', '13800001003').lastInsertRowid;
 
-  const stu1Id = insertUser.run('student_li', defaultPass, '李思涵', 'student', '五年级(1)班', '13911112221').lastInsertRowid;
-  const stu2Id = insertUser.run('student_wang', defaultPass, '王子豪', 'student', '五年级(2)班', '13911112222').lastInsertRowid;
-  const stu3Id = insertUser.run('student_zhang', defaultPass, '张悦宁', 'student', '四年级(3)班', '13911112223').lastInsertRowid;
-  const stu4Id = insertUser.run('student_zhao', defaultPass, '赵梓轩', 'student', '六年级(1)班', '13911112224').lastInsertRowid;
+  const stu1Id = insertUser.run('student_li', defaultPass, '李思涵', 'student', '五年級(1)班', '13911112221').lastInsertRowid;
+  const stu2Id = insertUser.run('student_wang', defaultPass, '王子豪', 'student', '五年級(2)班', '13911112222').lastInsertRowid;
+  const stu3Id = insertUser.run('student_zhang', defaultPass, '張悅寧', 'student', '四年級(3)班', '13911112223').lastInsertRowid;
+  const stu4Id = insertUser.run('student_zhao', defaultPass, '趙梓軒', 'student', '六年級(1)班', '13911112224').lastInsertRowid;
 
   const insertActivity = db.prepare(`
     INSERT INTO activities (
       title, category, description, teacher_id, location, schedule_text,
+      day_of_week, start_time, end_time,
       start_date, end_date, capacity, require_approval, status, created_by
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
 
   const act1Id = insertActivity.run(
-    '少儿机器人与创意编程班',
-    '科技创客',
-    '通过图形化编程与传感器搭建，培养学生逻辑思维与动手实践能力，期末将参加校级科创展示。',
+    '少兒機械人與創意編程班',
+    '科技創客',
+    '透過圖形化編程與感應器組裝，培養學生邏輯思維與動手實踐能力，學期末將參加校級科創展示。',
     teacher1Id,
-    '实验楼 302 创客教室',
-    '每周三 16:00 - 17:30',
+    '實驗樓 302 創客教室',
+    '逢星期三 16:00 - 17:30',
+    3, '16:00', '17:30',
     '2026-12-16',
     '2027-01-20',
-    3, // 故意设置小名额便于演示满额与候补自动递补
+    3, // 刻意設定較小名額以便示範滿額與候補自動遞補
     1,
     'open',
     adminId
   ).lastInsertRowid;
 
   const act2Id = insertActivity.run(
-    '水彩风景与绘本创作工坊',
-    '艺术美术',
-    '学习水彩叠色与绘本分镜构图，每位同学完成一本属于自己的原创校园绘本作品。',
+    '水彩風景與繪本創作工坊',
+    '藝術美術',
+    '學習水彩疊色與繪本分鏡構圖，每位同學將完成一本屬於自己的原創校園繪本作品。',
     teacher2Id,
-    '艺术楼 201 美术室',
-    '每周四 15:45 - 17:15',
+    '藝術樓 201 美術室',
+    '逢星期四 15:45 - 17:15',
+    4, '15:45', '17:15',
     '2026-12-17',
     '2027-01-21',
     15,
-    0, // 无需审核，直接通过
+    0, // 免審核，報名即自動錄取
     'open',
     adminId
   ).lastInsertRowid;
 
   const act3Id = insertActivity.run(
-    '校园青少年篮球进阶训练营',
-    '体育运动',
-    '围绕运球基本功、团队配合与体能训练展开，选拔优秀队员加入校篮球队梯队。',
+    '校園青少年籃球進階訓練營',
+    '體育運動',
+    '圍繞運球基本功、團隊配合與體能訓練展開，選拔優秀隊員加入校籃球隊梯隊。',
     teacher3Id,
-    '室内体育馆 1 号场',
-    '每周五 16:00 - 17:30',
+    '室內體育館 1 號場',
+    '逢星期五 16:00 - 17:30',
+    5, '16:00', '17:30',
     '2026-12-18',
     '2027-01-22',
     20,
@@ -90,7 +94,24 @@ function seedIfEmpty(force = false) {
     adminId
   ).lastInsertRowid;
 
-  // 报名数据（演示已通过、待审核、候补中状态）
+  // 新增第 4 門課程：逢星期三 16:30 - 18:00（與機械人班逢星期三 16:00-17:30 時間重疊，用於示範撞堂偵測）
+  const act4Id = insertActivity.run(
+    '校園英文戲劇與演說社',
+    '社團拓展',
+    '透過英語短劇排演與即席演說訓練，提升學生英語口語表達能力與舞台自信。',
+    teacher2Id,
+    '綜合樓 401 禮堂小劇場',
+    '逢星期三 16:30 - 18:00',
+    3, '16:30', '18:00',
+    '2026-12-16',
+    '2027-01-20',
+    16,
+    1,
+    'open',
+    adminId
+  ).lastInsertRowid;
+
+  // 報名資料（示範已錄取、待審核、候補中，以及撞堂偵測範例）
   const insertReg = db.prepare(`
     INSERT INTO registrations (
       activity_id, student_id, student_name, grade_class, parent_contact,
@@ -98,45 +119,49 @@ function seedIfEmpty(force = false) {
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
 
-  // 机器人班（名额3人）：2人已通过，1人待审核，1人候补演示
-  insertReg.run(act1Id, stu1Id, '李思涵', '五年级(1)班', '李妈妈 13911112221', '有Scratch基础，对机器人很感兴趣', 'approved', '基础扎实，欢迎加入！', teacher1Id, '2026-12-12 10:20:00');
-  insertReg.run(act1Id, stu2Id, '王子豪', '五年级(2)班', '王爸爸 13911112222', '希望锻炼逻辑思维', 'approved', '已通过审核', teacher1Id, '2026-12-12 14:05:00');
-  insertReg.run(act1Id, stu3Id, '张悦宁', '四年级(3)班', '张妈妈 13911112223', '初次接触编程，愿意认真学习', 'approved', '已通过，名额已满', teacher1Id, '2026-12-13 09:10:00');
-  insertReg.run(act1Id, stu4Id, '赵梓轩', '六年级(1)班', '赵爸爸 13911112224', '去年参加过校科技节', 'waitlisted', '', null, null);
+  // 機械人班（名額3人）：3人已錄取，1人候補
+  insertReg.run(act1Id, stu1Id, '李思涵', '五年級(1)班', '李媽媽 13911112221', '有 Scratch 基礎，對機械人很感興趣', 'approved', '基礎紮實，歡迎加入！', teacher1Id, '2026-12-12 10:20:00');
+  insertReg.run(act1Id, stu2Id, '王子豪', '五年級(2)班', '王爸爸 13911112222', '希望鍛鍊邏輯思維', 'approved', '已通過審核', teacher1Id, '2026-12-12 14:05:00');
+  insertReg.run(act1Id, stu3Id, '張悅寧', '四年級(3)班', '張媽媽 13911112223', '初次接觸編程，願意認真學習', 'approved', '已通過，名額已滿', teacher1Id, '2026-12-13 09:10:00');
+  insertReg.run(act1Id, stu4Id, '趙梓軒', '六年級(1)班', '趙爸爸 13911112224', '去年參加過校科技節', 'waitlisted', '', null, null);
 
-  // 水彩工坊：免审核，直接通过
-  insertReg.run(act2Id, stu1Id, '李思涵', '五年级(1)班', '李妈妈 13911112221', '喜欢画画', 'approved', '免审核自动通过', null, '2026-12-12 11:00:00');
-  insertReg.run(act2Id, stu3Id, '张悦宁', '四年级(3)班', '张妈妈 13911112223', '自备水彩笔', 'approved', '免审核自动通过', null, '2026-12-13 15:30:00');
+  // 水彩工坊：免審核，直接通過
+  insertReg.run(act2Id, stu1Id, '李思涵', '五年級(1)班', '李媽媽 13911112221', '喜歡畫畫', 'approved', '免審核自動錄取', null, '2026-12-12 11:00:00');
+  insertReg.run(act2Id, stu3Id, '張悅寧', '四年級(3)班', '張媽媽 13911112223', '自備水彩筆', 'approved', '免審核自動錄取', null, '2026-12-13 15:30:00');
 
-  // 篮球营：1人已通过，1人待审核
-  insertReg.run(act3Id, stu2Id, '王子豪', '五年级(2)班', '王爸爸 13911112222', '每周坚持打篮球', 'approved', '体能达标，欢迎参加', teacher3Id, '2026-12-13 16:00:00');
-  insertReg.run(act3Id, stu4Id, '赵梓轩', '六年级(1)班', '赵爸爸 13911112224', '身高162cm，希望担任后卫', 'pending', '', null, null);
+  // 籃球營：1人已錄取，1人待審核
+  insertReg.run(act3Id, stu2Id, '王子豪', '五年級(2)班', '王爸爸 13911112222', '每週堅持打籃球', 'approved', '體能達標，歡迎參加', teacher3Id, '2026-12-13 16:00:00');
+  insertReg.run(act3Id, stu4Id, '趙梓軒', '六年級(1)班', '趙爸爸 13911112224', '身高162cm，希望擔任後衛', 'pending', '', null, null);
 
-  // 课次数据
+  // 英文戲劇社（逢星期三 16:30-18:00）：王子豪亦報名此班 -> 與已錄取的機械人班（逢星期三 16:00-17:30）產生撞堂！
+  insertReg.run(act4Id, stu2Id, '王子豪', '五年級(2)班', '王爸爸 13911112222', '同時想參加英文話劇表演', 'pending', '系統偵測到與《少兒機械人與創意編程班》時間重疊', null, null);
+
+  // 課次資料
   const insertSession = db.prepare(`
     INSERT INTO class_sessions (activity_id, session_no, session_date, topic)
     VALUES (?, ?, ?, ?)
   `);
 
-  const s1_1 = insertSession.run(act1Id, 1, '2026-12-16', '第1课：认识主控板与超声波传感器').lastInsertRowid;
-  const s1_2 = insertSession.run(act1Id, 2, '2026-12-23', '第2课：自动避障小车搭建与调试').lastInsertRowid;
-  const s2_1 = insertSession.run(act2Id, 1, '2026-12-17', '第1课：水彩晕染技法与校园写生').lastInsertRowid;
-  const s3_1 = insertSession.run(act3Id, 1, '2026-12-18', '第1课：运球基础与折返跑体能测试').lastInsertRowid;
+  const s1_1 = insertSession.run(act1Id, 1, '2026-12-16', '第1課：認識主控板與超聲波感應器').lastInsertRowid;
+  insertSession.run(act1Id, 2, '2026-12-23', '第2課：自動避障小車組裝與調試');
+  const s2_1 = insertSession.run(act2Id, 1, '2026-12-17', '第1課：水彩暈染技法與校園寫生').lastInsertRowid;
+  const s3_1 = insertSession.run(act3Id, 1, '2026-12-18', '第1課：運球基礎與折返跑體能測試').lastInsertRowid;
+  insertSession.run(act4Id, 1, '2026-12-16', '第1課：英文發聲練習與角色試鏡');
 
-  // 考勤数据
+  // 考勤資料
   const insertAttendance = db.prepare(`
     INSERT INTO attendance_records (session_id, activity_id, student_id, status, leave_reason, marked_by)
     VALUES (?, ?, ?, ?, ?, ?)
   `);
 
   insertAttendance.run(s1_1, act1Id, stu1Id, 'present', '', teacher1Id);
-  insertAttendance.run(s1_1, act1Id, stu2Id, 'late', '放学整理书包晚到5分钟', teacher1Id);
-  insertAttendance.run(s1_1, act1Id, stu3Id, 'leave', '家长提前申请：牙科复诊', teacher1Id);
+  insertAttendance.run(s1_1, act1Id, stu2Id, 'late', '放學整理書包遲到5分鐘', teacher1Id);
+  insertAttendance.run(s1_1, act1Id, stu3Id, 'leave', '家長提前請假：牙科覆診', teacher1Id);
   insertAttendance.run(s2_1, act2Id, stu1Id, 'present', '', teacher2Id);
   insertAttendance.run(s2_1, act2Id, stu3Id, 'present', '', teacher2Id);
   insertAttendance.run(s3_1, act3Id, stu2Id, 'present', '', teacher3Id);
 
-  // 后续跟进工作记录
+  // 後續跟進工作紀錄
   const insertFollowup = db.prepare(`
     INSERT INTO followups (activity_id, student_id, author_id, followup_type, title, content, status, due_date)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -147,8 +172,8 @@ function seedIfEmpty(force = false) {
     null,
     teacher1Id,
     'reminder',
-    '下周上课请自备4节5号电池',
-    '第2课将进行自动避障小车实测，请各位同学提前准备好电池并检查零件盒。',
+    '下週上課請自備4粒AA電池',
+    '第2課將進行自動避障小車實測，請各位同學提前準備好電池並檢查零件盒。',
     'open',
     '2026-12-22'
   );
@@ -157,8 +182,8 @@ function seedIfEmpty(force = false) {
     stu3Id,
     teacher1Id,
     'parent_contact',
-    '第1课请假补课资料推送',
-    '已联系张悦宁家长，发送第1课传感器接线图与预习视频，下周三提前10分钟到教室协助补齐搭建进度。',
+    '第1課請假補課資料推送',
+    '已聯絡張悅寧家長，傳送第1課感應器接線圖與預習影片，下星期三提早10分鐘到教室協助補齊組裝進度。',
     'done',
     '2026-12-18'
   );
@@ -167,8 +192,8 @@ function seedIfEmpty(force = false) {
     null,
     teacher2Id,
     'homework',
-    '收集校园一角照片作为绘本素材',
-    '请同学们在周末拍摄2-3张喜欢的校园角落照片，下次课用于分镜草图设计。',
+    '收集校園一角相片作為繪本素材',
+    '請同學們於週末拍攝2至3張喜愛的校園角落相片，下次課堂用於分鏡草圖設計。',
     'open',
     '2026-12-24'
   );
@@ -177,21 +202,22 @@ function seedIfEmpty(force = false) {
     stu2Id,
     teacher3Id,
     'progress',
-    '运球稳定性进步明显',
-    '王子豪左手运球节奏提升很快，建议课后每天练习10分钟高低运球切换。',
+    '運球穩定度進步明顯',
+    '王子豪左手運球節奏提升很快，建議課後每天練習10分鐘高低運球切換。',
     'done',
     '2026-12-20'
   );
 
-  // 站内通知
+  // 站內通知
   const insertNotif = db.prepare(`
     INSERT INTO notifications (user_id, title, content, is_read)
     VALUES (?, ?, ?, ?)
   `);
 
-  insertNotif.run(stu1Id, '报名审核通过', '您报名的《少儿机器人与创意编程班》已审核通过，请按时于每周三 16:00 到实验楼 302 报到。', 0);
-  insertNotif.run(stu4Id, '已进入候补名单', '《少儿机器人与创意编程班》当前名额已满，您已进入候补队列第 1 位，如有空缺系统将自动为您递补。', 0);
-  insertNotif.run(teacher3Id, '新的报名待审核', '六年级(1)班 赵梓轩 报名了《校园青少年篮球进阶训练营》，请及时审核。', 0);
+  insertNotif.run(stu1Id, '報名審核通過', '您報名的《少兒機械人與創意編程班》已審核通過，請準時於逢星期三 16:00 到實驗樓 302 報到。', 0);
+  insertNotif.run(stu4Id, '已進入候補名單', '《少兒機械人與創意編程班》目前名額已滿，您已進入候補隊列第 1 位，如有空缺系統將自動為您遞補。', 0);
+  insertNotif.run(teacher3Id, '新的報名待審核', '六年級(1)班 趙梓軒 報名了《校園青少年籃球進階訓練營》，請及時審核。', 0);
+  insertNotif.run(teacher2Id, '偵測到學生撞堂報名', '五年級(2)班 王子豪 報名《校園英文戲劇與演說社》與已錄取的《少兒機械人與創意編程班》時間重疊，請留意審核。', 0);
 
   return true;
 }
@@ -199,7 +225,7 @@ function seedIfEmpty(force = false) {
 if (require.main === module) {
   const force = process.argv.includes('--force');
   const seeded = seedIfEmpty(force);
-  console.log(seeded ? '示例数据初始化完成！' : '数据库已有数据，跳过初始化（如需重置请运行 node db/seed.js --force）。');
+  console.log(seeded ? '示範資料初始化完成！' : '資料庫已有資料，跳過初始化（如需重設請執行 node db/seed.js --force）。');
 }
 
 module.exports = { seedIfEmpty };

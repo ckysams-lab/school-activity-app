@@ -41,73 +41,73 @@ async function renderAuthPage(mode = 'login') {
           <div>
             <div class="auth-brand">
               <div class="auth-brand-badge">校</div>
-              <span>校活通 · 活动课程管理平台</span>
+              <span>校活通 · 活動課程管理平台</span>
             </div>
-            <h1>让学校活动报名、候补审核与课后考勤跟进更高效</h1>
-            <p>支持教务处管理员、带队授课老师、学生与家长三端协同，电脑与手机浏览器均可流畅访问。</p>
+            <h1>讓學校活動報名、撞堂偵測、候補審核與課後考勤更高效</h1>
+            <p>支援教務處管理員、帶隊授課老師、學生及家長三端協同，電腦與手機瀏覽器均可流暢使用。</p>
             <ul class="auth-feature-list">
-              <li>✓ 名额上限控制、满额自动候补与空缺自动递补</li>
-              <li>✓ 老师在线审批报名，状态变更自动站内通知</li>
-              <li>✓ 课次一键点名签到、学生在线请假与出勤率统计</li>
-              <li>✓ 课后跟进工作记录 & 一键导出 Excel 兼容 CSV 报表</li>
+              <li>✓ 自動偵測學生報讀課程時間衝突（撞堂警示與清單）</li>
+              <li>✓ 名額上限控制、滿額自動候補及空缺自動遞補</li>
+              <li>✓ 課次一鍵點名簽到、學生線上請假與出席率統計</li>
+              <li>✓ 課後跟進工作紀錄 ＆ 一鍵匯出 Excel 相容 CSV 報表</li>
             </ul>
           </div>
           <div style="font-size:12px; opacity:0.8; margin-top:24px;">
-            本地 SQLite 数据持久化 · 演示账号默认密码：123456
+            本地 SQLite 資料持久化 · 示範帳號預設密碼：123456
           </div>
         </div>
 
         <div class="auth-panel">
           <div class="auth-tabs">
-            <button class="auth-tab ${mode === 'login' ? 'active' : ''}" id="tab-login">账号登录</button>
-            <button class="auth-tab ${mode === 'register' ? 'active' : ''}" id="tab-register">学生/家长注册</button>
+            <button class="auth-tab ${mode === 'login' ? 'active' : ''}" id="tab-login">帳號登入</button>
+            <button class="auth-tab ${mode === 'register' ? 'active' : ''}" id="tab-register">學生／家長註冊</button>
           </div>
 
           ${mode === 'login' ? `
             <form id="login-form">
               <div class="form-group">
-                <label>用户名</label>
+                <label>用戶名稱</label>
                 <input class="input" name="username" placeholder="例如：admin / teacher_lin / student_li" required />
               </div>
               <div class="form-group">
-                <label>密码</label>
+                <label>密碼</label>
                 <input class="input" type="password" name="password" value="123456" required />
               </div>
-              <button type="submit" class="btn btn-primary" style="width:100%; margin-top:4px;">登录系统</button>
+              <button type="submit" class="btn btn-primary" style="width:100%; margin-top:4px;">登入系統</button>
             </form>
           ` : `
             <form id="register-form">
               <div class="form-row">
                 <div class="form-group">
-                  <label>登录账号 *</label>
-                  <input class="input" name="username" placeholder="英文/数字，如 student_chen" required />
+                  <label>登入帳號 *</label>
+                  <input class="input" name="username" placeholder="英文／數字，如 student_chen" required />
                 </div>
                 <div class="form-group">
-                  <label>设置密码 *</label>
-                  <input class="input" type="password" name="password" placeholder="至少4位" required />
+                  <label>設定密碼 *</label>
+                  <input class="input" type="password" name="password" placeholder="至少 4 個字元" required />
                 </div>
               </div>
               <div class="form-row">
                 <div class="form-group">
-                  <label>学生姓名 *</label>
-                  <input class="input" name="name" placeholder="例如：陈小宇" required />
+                  <label>學生姓名 *</label>
+                  <input class="input" name="name" placeholder="例如：陳小宇" required />
                 </div>
                 <div class="form-group">
-                  <label>年级班级</label>
-                  <input class="input" name="grade_class" placeholder="例如：四年级(2)班" />
+                  <label>年級班別</label>
+                  <input class="input" name="grade_class" placeholder="例如：四年級(2)班" />
                 </div>
               </div>
               <div class="form-group">
-                <label>家长联系电话</label>
+                <label>家長聯絡電話</label>
                 <input class="input" name="phone" placeholder="例如：13900001234" />
               </div>
-              <button type="submit" class="btn btn-primary" style="width:100%;">注册并进入系统</button>
+              <button type="submit" class="btn btn-primary" style="width:100%;">註冊並進入系統</button>
             </form>
           `}
 
           ${demoAccounts.length ? `
             <div class="demo-box">
-              <div class="demo-box-title">快捷体验（点击以下演示角色一键登录）：</div>
+              <div class="demo-box-title">快捷體驗（點擊以下示範角色一鍵登入）：</div>
               <div class="demo-grid">
                 ${demoAccounts.slice(0, 6).map((acc) => `
                   <button type="button" class="demo-btn" data-demo-user="${escapeHtml(acc.username)}">
@@ -145,7 +145,7 @@ async function renderAuthPage(mode = 'login') {
         state.user = res.user;
         state.unreadNotifications = 0;
         state.activeTab = 'activities';
-        showToast(`欢迎加入，${res.user.name}！`, 'success');
+        showToast(`歡迎加入，${res.user.name}！`, 'success');
         renderShell();
       } catch (err) {
         showToast(err.message, 'error');
@@ -169,7 +169,7 @@ async function doLogin(username, password) {
     state.user = me.user;
     state.unreadNotifications = me.unreadNotifications || 0;
     state.activeTab = 'activities';
-    showToast(`已登录：${me.user.name}`, 'success');
+    showToast(`已登入：${me.user.name}`, 'success');
     renderShell();
   } catch (err) {
     showToast(err.message, 'error');
@@ -179,13 +179,13 @@ async function doLogin(username, password) {
 function getTabsForRole(role) {
   const isStaff = role === 'admin' || role === 'teacher';
   const tabs = [
-    { id: 'activities', label: '活动课程' },
-    { id: 'registrations', label: isStaff ? '报名与候补' : '我的报名' },
-    { id: 'attendance', label: isStaff ? '签到考勤' : '考勤与请假' },
-    { id: 'followups', label: '跟进与通知', badge: state.unreadNotifications },
+    { id: 'activities', label: '活動課程' },
+    { id: 'registrations', label: isStaff ? '報名與撞堂' : '我的報名' },
+    { id: 'attendance', label: isStaff ? '簽到考勤' : '考勤與請假' },
+    { id: 'followups', label: '跟進與通知', badge: state.unreadNotifications },
   ];
   if (isStaff) {
-    tabs.push({ id: 'reports', label: '统计与导出' });
+    tabs.push({ id: 'reports', label: '統計與匯出' });
   }
   return tabs;
 }
@@ -235,7 +235,7 @@ async function renderShell() {
             <span class="role-tag role-${user.role}">${ROLE_LABELS[user.role]}</span>
             <strong>${escapeHtml(user.name)}</strong>
           </div>
-          <button class="btn btn-secondary btn-sm" id="btn-logout">切换账号</button>
+          <button class="btn btn-secondary btn-sm" id="btn-logout">切換帳號</button>
         </div>
       </header>
 
@@ -267,7 +267,7 @@ async function renderShell() {
     else if (state.activeTab === 'followups') await renderFollowupsView(viewRoot, ctx);
     else if (state.activeTab === 'reports') await renderReportsView(viewRoot, ctx);
   } catch (err) {
-    viewRoot.innerHTML = `<div class="card empty-state">加载失败：${escapeHtml(err.message)}</div>`;
+    viewRoot.innerHTML = `<div class="card empty-state">載入失敗：${escapeHtml(err.message)}</div>`;
   }
 }
 

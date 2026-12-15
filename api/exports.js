@@ -1,10 +1,10 @@
 const { db } = require('../db/database');
 const { sendJson, sendCsv, escapeCsvCell, requireAuth } = require('./helpers');
+const { detectAllStudentClashes } = require('./schedule');
 
 async function handleExportRoutes(req, res, urlObj) {
   const { pathname } = urlObj;
 
-  // GET /api/reports/overview — dashboard KPIs for admin/teacher
   if (pathname === '/api/reports/overview' && req.method === 'GET') {
     const user = requireAuth(req, res, urlObj, ['admin', 'teacher']);
     if (!user) return;
@@ -14,6 +14,7 @@ async function handleExportRoutes(req, res, urlObj) {
 
     const activities = db.prepare(`SELECT id, title, category, capacity, status FROM activities ${teacherFilter}`).all(...params);
     const actIds = activities.map((a) => a.id);
+    const { clashPairs } = detectAllStudentClashes(db, user.role === 'teacher' ? user.id : null);
 
     if (actIds.length === 0) {
       return sendJson(res, 200, {
@@ -25,8 +26,10 @@ async function handleExportRoutes(req, res, urlObj) {
           waitlistedCount: 0,
           overallAttendanceRate: 100,
           openFollowups: 0,
+          clashCount: 0,
         },
         activityBreakdown: [],
+        clashPairs: [],
       });
     }
 
@@ -51,7 +54,7 @@ async function handleExportRoutes(req, res, urlObj) {
     `).get(...actIds).cnt;
 
     const breakdown = db.prepare(`
-      SELECT a.id, a.title, a.category, a.capacity, a.status, u.name AS teacher_name,
+      SELECT a.id, a.title, a.category, a.schedule_text, a.capacity, a.status, u.name AS teacher_name,
         (SELECT COUNT(*) FROM registrations r WHERE r.activity_id = a.id AND r.status = 'approved') AS approved_count,
         (SELECT COUNT(*) FROM registrations r WHERE r.activity_id = a.id AND r.status = 'pending') AS pending_count,
         (SELECT COUNT(*) FROM registrations r WHERE r.activity_id = a.id AND r.status = 'waitlisted') AS waitlisted_count,
@@ -76,19 +79,20 @@ async function handleExportRoutes(req, res, urlObj) {
         waitlistedCount: regStats.waitlisted_cnt || 0,
         overallAttendanceRate: attStats.total > 0 ? Math.round((attStats.attended / attStats.total) * 100) : 100,
         openFollowups,
+        clashCount: clashPairs.length,
       },
       activityBreakdown: breakdown,
+      clashPairs,
     });
   }
 
-  // GET /api/exports/registrations.csv
   if (pathname === '/api/exports/registrations.csv' && req.method === 'GET') {
     const user = requireAuth(req, res, urlObj, ['admin', 'teacher']);
     if (!user) return;
 
     const activityId = urlObj.searchParams.get('activity_id');
     let sql = `
-      SELECT a.title AS activity_title, a.category, t.name AS teacher_name,
+      SELECT r.id AS registration_id, a.title AS activity_title, a.category, a.schedule_text, t.name AS teacher_name,
              r.student_name, r.grade_class, r.parent_contact, r.status,
              r.note, r.review_comment, r.created_at
       FROM registrations r
@@ -108,35 +112,41 @@ async function handleExportRoutes(req, res, urlObj) {
     sql += ' ORDER BY a.id ASC, r.created_at ASC';
 
     const statusMap = {
-      approved: '已录取',
-      pending: '待审核',
-      waitlisted: '候补中',
-      rejected: '未通过',
+      approved: '已錄取',
+      pending: '待審核',
+      waitlisted: '候補中',
+      rejected: '未通過',
       cancelled: '已取消',
     };
 
+    const { clashesByRegId } = detectAllStudentClashes(db);
     const rows = db.prepare(sql).all(...params);
-    const headers = ['活动课程', '类别', '负责老师', '学生姓名', '年级班级', '家长联系方式', '报名状态', '报名备注', '审核说明', '报名时间'];
+    const headers = ['活動課程', '類別', '上課時間', '負責老師', '學生姓名', '年級班別', '家長聯絡方式', '報名狀態', '時間衝突（撞堂）', '報名備註', '審核說明', '報名時間'];
     const lines = [headers.map(escapeCsvCell).join(',')];
     for (const r of rows) {
+      const clashes = clashesByRegId.get(r.registration_id) || [];
+      const clashDesc = clashes.length > 0
+        ? `撞堂：${clashes.map((c) => c.activity_title).join(' / ')}`
+        : '無';
       lines.push([
         r.activity_title,
         r.category,
+        r.schedule_text,
         r.teacher_name,
         r.student_name,
         r.grade_class,
         r.parent_contact,
         statusMap[r.status] || r.status,
+        clashDesc,
         r.note,
         r.review_comment,
         r.created_at,
       ].map(escapeCsvCell).join(','));
     }
 
-    return sendCsv(res, '学校活动课程报名名单.csv', lines.join('\r\n'));
+    return sendCsv(res, '學校活動課程報名名單.csv', lines.join('\r\n'));
   }
 
-  // GET /api/exports/attendance.csv
   if (pathname === '/api/exports/attendance.csv' && req.method === 'GET') {
     const user = requireAuth(req, res, urlObj, ['admin', 'teacher']);
     if (!user) return;
@@ -162,14 +172,14 @@ async function handleExportRoutes(req, res, urlObj) {
     }
     sql += ' ORDER BY a.id ASC, s.session_no ASC, u.name ASC';
 
-    const statusMap = { present: '出勤', late: '迟到', leave: '请假', absent: '缺勤' };
+    const statusMap = { present: '出席', late: '遲到', leave: '請假', absent: '缺席' };
     const rows = db.prepare(sql).all(...params);
-    const headers = ['活动课程', '课次', '上课日期', '课程主题', '学生姓名', '年级班级', '考勤状态', '请假/备注说明', '记录时间'];
+    const headers = ['活動課程', '課次', '上課日期', '課程主題', '學生姓名', '年級班別', '考勤狀態', '請假／備註說明', '紀錄時間'];
     const lines = [headers.map(escapeCsvCell).join(',')];
     for (const r of rows) {
       lines.push([
         r.activity_title,
-        `第${r.session_no}课`,
+        `第${r.session_no}課`,
         r.session_date,
         r.topic,
         r.student_name,
@@ -180,7 +190,7 @@ async function handleExportRoutes(req, res, urlObj) {
       ].map(escapeCsvCell).join(','));
     }
 
-    return sendCsv(res, '学校活动课程考勤记录.csv', lines.join('\r\n'));
+    return sendCsv(res, '學校活動課程考勤紀錄.csv', lines.join('\r\n'));
   }
 
   return false;

@@ -4,7 +4,6 @@ const { sendJson, parseBody, requireAuth } = require('./helpers');
 async function handleFollowupRoutes(req, res, urlObj) {
   const { pathname } = urlObj;
 
-  // GET /api/followups
   if (pathname === '/api/followups' && req.method === 'GET') {
     const user = requireAuth(req, res, urlObj);
     if (!user) return;
@@ -24,7 +23,6 @@ async function handleFollowupRoutes(req, res, urlObj) {
     const params = [];
 
     if (user.role === 'student') {
-      // Students see whole-class follow-ups for their approved activities OR personal follow-ups for them
       sql += `
         AND f.activity_id IN (
           SELECT activity_id FROM registrations WHERE student_id = ? AND status = 'approved'
@@ -47,7 +45,6 @@ async function handleFollowupRoutes(req, res, urlObj) {
     return sendJson(res, 200, { followups });
   }
 
-  // POST /api/followups (teacher/admin creates follow-up record & optional notification)
   if (pathname === '/api/followups' && req.method === 'POST') {
     const user = requireAuth(req, res, urlObj, ['admin', 'teacher']);
     if (!user) return;
@@ -64,13 +61,13 @@ async function handleFollowupRoutes(req, res, urlObj) {
     const notify_students = body.notify_students !== false;
 
     if (!activity_id || !title || !content) {
-      return sendJson(res, 400, { error: '请选择课程并填写跟进标题与具体内容' });
+      return sendJson(res, 400, { error: '請選擇課程並填寫跟進標題與具體內容' });
     }
 
     const activity = db.prepare('SELECT * FROM activities WHERE id = ?').get(activity_id);
-    if (!activity) return sendJson(res, 404, { error: '活动课程不存在' });
+    if (!activity) return sendJson(res, 404, { error: '活動課程不存在' });
     if (user.role === 'teacher' && activity.teacher_id !== user.id) {
-      return sendJson(res, 403, { error: '只能为自己负责的课程添加跟进记录' });
+      return sendJson(res, 403, { error: '只能為自己負責的課程新增跟進紀錄' });
     }
 
     const result = db.prepare(`
@@ -82,8 +79,8 @@ async function handleFollowupRoutes(req, res, urlObj) {
       if (student_id) {
         createNotification(
           student_id,
-          `课程跟进通知：${title}`,
-          `《${activity.title}》${user.name} 发布了个人跟进：${content}`
+          `課程跟進通知：${title}`,
+          `《${activity.title}》${user.name} 發布了個人跟進：${content}`
         );
       } else {
         const enrolled = db.prepare(
@@ -92,7 +89,7 @@ async function handleFollowupRoutes(req, res, urlObj) {
         for (const row of enrolled) {
           createNotification(
             row.student_id,
-            `班级通知：${title}`,
+            `班級通知：${title}`,
             `《${activity.title}》${user.name}：${content}`
           );
         }
@@ -103,7 +100,6 @@ async function handleFollowupRoutes(req, res, urlObj) {
     return sendJson(res, 201, { followup: created });
   }
 
-  // PATCH /api/followups/:id/toggle
   const toggleMatch = pathname.match(/^\/api\/followups\/(\d+)\/toggle$/);
   if (toggleMatch && req.method === 'POST') {
     const user = requireAuth(req, res, urlObj, ['admin', 'teacher']);
@@ -112,16 +108,15 @@ async function handleFollowupRoutes(req, res, urlObj) {
     const existing = db.prepare(`
       SELECT f.*, a.teacher_id FROM followups f JOIN activities a ON a.id = f.activity_id WHERE f.id = ?
     `).get(id);
-    if (!existing) return sendJson(res, 404, { error: '跟进记录不存在' });
+    if (!existing) return sendJson(res, 404, { error: '跟進紀錄不存在' });
     if (user.role === 'teacher' && existing.teacher_id !== user.id) {
-      return sendJson(res, 403, { error: '无权修改此跟进记录' });
+      return sendJson(res, 403, { error: '無權修改此跟進紀錄' });
     }
     const nextStatus = existing.status === 'open' ? 'done' : 'open';
     db.prepare('UPDATE followups SET status = ? WHERE id = ?').run(nextStatus, id);
     return sendJson(res, 200, { ok: true, status: nextStatus });
   }
 
-  // GET /api/notifications
   if (pathname === '/api/notifications' && req.method === 'GET') {
     const user = requireAuth(req, res, urlObj);
     if (!user) return;
@@ -131,7 +126,6 @@ async function handleFollowupRoutes(req, res, urlObj) {
     return sendJson(res, 200, { notifications });
   }
 
-  // POST /api/notifications/read-all
   if (pathname === '/api/notifications/read-all' && req.method === 'POST') {
     const user = requireAuth(req, res, urlObj);
     if (!user) return;

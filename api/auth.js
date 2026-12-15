@@ -11,7 +11,6 @@ function issueSession(userId) {
 async function handleAuthRoutes(req, res, urlObj) {
   const { pathname } = urlObj;
 
-  // Demo accounts list for quick role switching on login screen
   if (pathname === '/api/auth/demo-accounts' && req.method === 'GET') {
     if (process.env.DEMO_MODE === 'false') {
       return sendJson(res, 200, { accounts: [] });
@@ -24,13 +23,12 @@ async function handleAuthRoutes(req, res, urlObj) {
     return sendJson(res, 200, { accounts });
   }
 
-  // Login with username & password
   if (pathname === '/api/auth/login' && req.method === 'POST') {
     const body = await parseBody(req);
     const username = (body.username || '').trim();
     const password = String(body.password || '');
     if (!username || !password) {
-      return sendJson(res, 400, { error: '请输入账号和密码' });
+      return sendJson(res, 400, { error: '請輸入帳號與密碼' });
     }
     const user = db.prepare(`
       SELECT id, username, password_hash, name, role, grade_class, phone
@@ -38,7 +36,7 @@ async function handleAuthRoutes(req, res, urlObj) {
     `).get(username);
 
     if (!user || user.password_hash !== hashPassword(password)) {
-      return sendJson(res, 401, { error: '账号或密码不正确（演示账号默认密码均为 123456）' });
+      return sendJson(res, 401, { error: '帳號或密碼不正確（示範帳號預設密碼均為 123456）' });
     }
 
     const token = issueSession(user.id);
@@ -46,7 +44,6 @@ async function handleAuthRoutes(req, res, urlObj) {
     return sendJson(res, 200, { token, user: safeUser });
   }
 
-  // Register a new student/parent account
   if (pathname === '/api/auth/register' && req.method === 'POST') {
     const body = await parseBody(req);
     const username = (body.username || '').trim();
@@ -56,15 +53,15 @@ async function handleAuthRoutes(req, res, urlObj) {
     const phone = (body.phone || '').trim();
 
     if (!username || !password || !name) {
-      return sendJson(res, 400, { error: '账号、密码和学生姓名为必填项' });
+      return sendJson(res, 400, { error: '帳號、密碼及學生姓名為必填項目' });
     }
     if (password.length < 4) {
-      return sendJson(res, 400, { error: '密码长度至少为 4 位' });
+      return sendJson(res, 400, { error: '密碼長度至少需要 4 個字元' });
     }
 
     const exists = db.prepare('SELECT id FROM users WHERE username = ?').get(username);
     if (exists) {
-      return sendJson(res, 409, { error: '该账号已被注册，请更换用户名' });
+      return sendJson(res, 409, { error: '此帳號已被註冊，請更換其他用戶名稱' });
     }
 
     const result = db.prepare(`
@@ -78,7 +75,6 @@ async function handleAuthRoutes(req, res, urlObj) {
     return sendJson(res, 201, { token, user: safeUser });
   }
 
-  // Current user profile + unread notification count
   if (pathname === '/api/auth/me' && req.method === 'GET') {
     const user = requireAuth(req, res, urlObj);
     if (!user) return;
@@ -86,7 +82,6 @@ async function handleAuthRoutes(req, res, urlObj) {
     return sendJson(res, 200, { user, unreadNotifications: unread });
   }
 
-  // Logout
   if (pathname === '/api/auth/logout' && req.method === 'POST') {
     const token = getAuthToken(req, urlObj);
     if (token) {
@@ -95,7 +90,6 @@ async function handleAuthRoutes(req, res, urlObj) {
     return sendJson(res, 200, { ok: true });
   }
 
-  // List teachers (for admin/teacher activity creation form)
   if (pathname === '/api/users/teachers' && req.method === 'GET') {
     const user = requireAuth(req, res, urlObj);
     if (!user) return;

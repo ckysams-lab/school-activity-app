@@ -66,18 +66,18 @@ const server = http.createServer(async (req, res) => {
         if (handled !== false) return;
       }
 
-      return sendJson(res, 404, { error: '接口不存在' });
+      return sendJson(res, 404, { error: '介面不存在' });
     }
 
     serveStatic(req, res, urlObj);
   } catch (err) {
     console.error('[Server Error]', err);
     if (!res.headersSent) {
-      sendJson(res, 500, { error: err.message || '服务器内部错误' });
+      sendJson(res, 500, { error: err.message || '伺服器內部錯誤' });
     }
   }
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`学校活动课程报名与跟进系统已启动: http://localhost:${PORT} (监听 ${HOST}:${PORT})`);
+  console.log(`學校活動課程報名與跟進系統已啟動: http://localhost:${PORT} (監聽 ${HOST}:${PORT})`);
 });

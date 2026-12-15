@@ -62,7 +62,7 @@ async function callApi(method, pathStr, body = null, token = '') {
 
 async function loginAs(username, password = '123456') {
   const res = await callApi('POST', '/api/auth/login', { username, password });
-  assert.equal(res.statusCode, 200, `登录失败: ${username}`);
+  assert.equal(res.statusCode, 200, `登入失敗: ${username}`);
   return res.json;
 }
 
@@ -71,11 +71,11 @@ test.beforeEach(() => {
 });
 
 test.after(() => {
-  // 测试结束后恢复干净的初始演示数据
+  // 測試結束後恢復乾淨的繁體中文示範資料
   seedIfEmpty(true);
 });
 
-test('1. 账号登录、密码校验与学生注册流程', async () => {
+test('1. 帳號登入、密碼校驗與學生註冊流程', async () => {
   const badLogin = await callApi('POST', '/api/auth/login', { username: 'admin', password: 'wrong' });
   assert.equal(badLogin.statusCode, 401);
 
@@ -85,8 +85,8 @@ test('1. 账号登录、密码校验与学生注册流程', async () => {
   const regRes = await callApi('POST', '/api/auth/register', {
     username: 'student_new_test',
     password: 'pass1234',
-    name: '测试同学',
-    grade_class: '三年级(2)班',
+    name: '測試同學',
+    grade_class: '三年級(2)班',
     phone: '13900008888',
   });
   assert.equal(regRes.statusCode, 201);
@@ -94,19 +94,21 @@ test('1. 账号登录、密码校验与学生注册流程', async () => {
 
   const meRes = await callApi('GET', '/api/auth/me', null, regRes.json.token);
   assert.equal(meRes.statusCode, 200);
-  assert.equal(meRes.json.user.name, '测试同学');
+  assert.equal(meRes.json.user.name, '測試同學');
 });
 
-test('2. 课程发布与教师权限隔离', async () => {
+test('2. 課程發布（含結構化上課時間）與教師權限隔離', async () => {
   const admin = await loginAs('admin');
   const teacherSu = await loginAs('teacher_su');
 
   const createRes = await callApi('POST', '/api/activities', {
-    title: '校园航模与无人机社团',
-    category: '科技创客',
+    title: '校園航模與無人機社團',
+    category: '科技創客',
     teacher_id: teacherSu.user.id,
-    location: '操场北侧',
-    schedule_text: '每周二 16:00 - 17:30',
+    location: '操場北側',
+    day_of_week: 2,
+    start_time: '16:00',
+    end_time: '17:30',
     start_date: '2026-12-22',
     end_date: '2027-01-26',
     capacity: 12,
@@ -114,89 +116,80 @@ test('2. 课程发布与教师权限隔离', async () => {
   }, admin.token);
 
   assert.equal(createRes.statusCode, 201);
-  assert.equal(createRes.json.activity.session_count, 1, '填写开课日期时应自动生成第1课');
+  assert.equal(createRes.json.activity.schedule_text, '逢星期二 16:00 - 17:30');
+  assert.equal(createRes.json.activity.session_count, 1);
 
-  // 林老师尝试修改苏老师负责的课程应被拒绝 (403)
   const teacherLin = await loginAs('teacher_lin');
   const forbidden = await callApi('PUT', `/api/activities/${createRes.json.activity.id}`, {
-    title: '越权修改',
+    title: '越權修改',
   }, teacherLin.token);
   assert.equal(forbidden.statusCode, 403);
 });
 
-test('3. 名额控制、满额自动候补与取消后自动递补', async () => {
-  // 课程 1（机器人班）容量 3 人，已有 3 人已录取、赵梓轩候补第 1 位
+test('3. 名額控制、滿額自動候補與取消後自動遞補', async () => {
   const newStu = await callApi('POST', '/api/auth/register', {
     username: 'stu_wait_2',
     password: '123456',
-    name: '孙小美',
-    grade_class: '五年级(3)班',
+    name: '孫小美',
+    grade_class: '五年級(3)班',
     phone: '13922223333',
   });
 
-  // 新学生报名已满课程，应自动进入候补
   const regFull = await callApi('POST', '/api/registrations', {
     activity_id: 1,
-    student_name: '孙小美',
-    grade_class: '五年级(3)班',
+    student_name: '孫小美',
+    grade_class: '五年級(3)班',
     parent_contact: '13922223333',
   }, newStu.json.token);
   assert.equal(regFull.statusCode, 201);
   assert.equal(regFull.json.status, 'waitlisted');
 
-  // 李思涵取消课程 1 报名 -> 系统应自动将第 1 位候补（赵梓轩）递补为 pending
   const stuLi = await loginAs('student_li');
   const liRegs = await callApi('GET', '/api/registrations?activity_id=1', null, stuLi.token);
   const liAct1 = liRegs.json.registrations.find((r) => r.status === 'approved');
-  assert.ok(liAct1, '李思涵应有已录取的机器人班记录');
+  assert.ok(liAct1);
 
   const cancelRes = await callApi('POST', `/api/registrations/${liAct1.id}/cancel`, {}, stuLi.token);
   assert.equal(cancelRes.statusCode, 200);
-  assert.equal(cancelRes.json.promoted.studentName, '赵梓轩');
+  assert.equal(cancelRes.json.promoted.studentName, '趙梓軒');
   assert.equal(cancelRes.json.promoted.newStatus, 'pending');
 
-  // 林老师审核通过赵梓轩
   const teacherLin = await loginAs('teacher_lin');
   const approveRes = await callApi('POST', `/api/registrations/${cancelRes.json.promoted.registrationId}/review`, {
     action: 'approve',
-    review_comment: '递补录取，欢迎加入',
+    review_comment: '遞補錄取，歡迎加入',
   }, teacherLin.token);
   assert.equal(approveRes.statusCode, 200);
   assert.equal(approveRes.json.status, 'approved');
 
-  // 此时名额再次满员，若强行通过第 2 位候补（孙小美）应被拦截 (400)
   const overCap = await callApi('POST', `/api/registrations/${regFull.json.registration.id}/review`, {
     action: 'approve',
   }, teacherLin.token);
   assert.equal(overCap.statusCode, 400);
 });
 
-test('4. 课次考勤点名、学生在线请假与出勤率统计', async () => {
+test('4. 課次考勤點名、學生線上請假與出席率統計', async () => {
   const teacherLin = await loginAs('teacher_lin');
   const stuLi = await loginAs('student_li');
 
-  // 新增第 3 课
   const newSess = await callApi('POST', '/api/activities/1/sessions', {
     session_date: '2026-12-30',
-    topic: '第3课：循迹小车联调',
+    topic: '第3課：循跡小車聯調',
   }, teacherLin.token);
   assert.equal(newSess.statusCode, 201);
   const sessionId = newSess.json.session.id;
 
-  // 学生李思涵提交第 3 课在线请假
   const leaveRes = await callApi('POST', '/api/attendance/leave-request', {
     session_id: sessionId,
-    leave_reason: '参加区级朗诵比赛',
+    leave_reason: '參加區級朗誦比賽',
   }, stuLi.token);
   assert.equal(leaveRes.statusCode, 200);
 
-  // 老师获取该课点名表，应能看到李思涵已标记为 leave
   const rosterRes = await callApi('GET', `/api/attendance/session/${sessionId}`, null, teacherLin.token);
   assert.equal(rosterRes.statusCode, 200);
   const liRow = rosterRes.json.roster.find((r) => r.student_name === '李思涵');
   assert.equal(liRow.attendance_status, 'leave');
 
-  // 老师批量提交考勤（将王子豪记为缺勤，触发缺勤通知）
   const wangRow = rosterRes.json.roster.find((r) => r.student_name === '王子豪');
   const saveRes = await callApi('POST', `/api/attendance/session/${sessionId}`, {
     records: [
@@ -207,43 +200,86 @@ test('4. 课次考勤点名、学生在线请假与出勤率统计', async () =>
   assert.equal(saveRes.statusCode, 200);
   assert.equal(saveRes.json.saved, 2);
 
-  // 验证学生端出勤统计接口正常返回
   const stuSummary = await callApi('GET', '/api/attendance/summary', null, stuLi.token);
   assert.equal(stuSummary.statusCode, 200);
   assert.ok(stuSummary.json.stats.totalMarked >= 2);
 });
 
-test('5. 后续跟进发布、通知推送与 CSV 报表导出', async () => {
+test('5. 後續跟進發布、通知推送與 CSV 報表匯出（含撞堂欄位）', async () => {
   const admin = await loginAs('admin');
   const stuLi = await loginAs('student_li');
 
-  // 发布全班跟进并同步通知
   const fuRes = await callApi('POST', '/api/followups', {
     activity_id: 1,
     followup_type: 'homework',
-    title: '提交避障小车测试视频',
-    content: '请家长协助录制30秒小车运行视频用于期末展示',
+    title: '提交避障小車測試影片',
+    content: '請家長協助錄製30秒小車運行影片用於期末展示',
     due_date: '2026-12-28',
     notify_students: true,
   }, admin.token);
   assert.equal(fuRes.statusCode, 201);
 
-  // 切换跟进状态为已完成
   const toggleRes = await callApi('POST', `/api/followups/${fuRes.json.followup.id}/toggle`, {}, admin.token);
   assert.equal(toggleRes.statusCode, 200);
   assert.equal(toggleRes.json.status, 'done');
 
-  // 李思涵应收到该条站内通知
   const notifs = await callApi('GET', '/api/notifications', null, stuLi.token);
-  assert.ok(notifs.json.notifications.some((n) => n.title.includes('提交避障小车测试视频')));
+  assert.ok(notifs.json.notifications.some((n) => n.title.includes('提交避障小車測試影片')));
 
-  // 导出报名名单与考勤 CSV（验证 UTF-8 BOM 与中文表头）
   const regCsv = await callApi('GET', `/api/exports/registrations.csv?token=${admin.token}`);
   assert.equal(regCsv.statusCode, 200);
-  assert.ok(regCsv.raw.startsWith('\uFEFF'), 'CSV 应包含 UTF-8 BOM 以兼容 Excel');
-  assert.ok(regCsv.raw.includes('活动课程,类别,负责老师,学生姓名'));
+  assert.ok(regCsv.raw.startsWith('\uFEFF'), 'CSV 應包含 UTF-8 BOM');
+  assert.ok(regCsv.raw.includes('活動課程,類別,上課時間,負責老師,學生姓名'));
+  assert.ok(regCsv.raw.includes('時間衝突（撞堂）'));
 
   const attCsv = await callApi('GET', `/api/exports/attendance.csv?token=${admin.token}`);
   assert.equal(attCsv.statusCode, 200);
-  assert.ok(attCsv.raw.includes('活动课程,课次,上课日期,课程主题'));
+  assert.ok(attCsv.raw.includes('活動課程,課次,上課日期,課程主題'));
+});
+
+test('6. 學生課程時間衝突（撞堂）自動偵測、報名警示與審核防護', async () => {
+  const admin = await loginAs('admin');
+  const stuLi = await loginAs('student_li');
+  const teacherSu = await loginAs('teacher_su');
+
+  // 初始資料中，王子豪已報讀逢星期三 16:00-17:30 機械人班及 16:30-18:00 英文戲劇社，應被偵測出來
+  const clashList = await callApi('GET', '/api/registrations/clashes', null, admin.token);
+  assert.equal(clashList.statusCode, 200);
+  assert.equal(clashList.json.total, 1);
+  assert.equal(clashList.json.clashes[0].student_name, '王子豪');
+
+  // 李思涵已錄取機械人班（逢星期三 16:00-17:30），若未確認 allow_clash 嘗試報名英文戲劇社（逢星期三 16:30-18:00），應回傳 409 TIME_CLASH
+  const blockedReg = await callApi('POST', '/api/registrations', {
+    activity_id: 4,
+    student_name: '李思涵',
+    grade_class: '五年級(1)班',
+    parent_contact: '13911112221',
+  }, stuLi.token);
+  assert.equal(blockedReg.statusCode, 409);
+  assert.equal(blockedReg.json.code, 'TIME_CLASH');
+  assert.equal(blockedReg.json.clashes[0].activity_title, '少兒機械人與創意編程班');
+
+  // 若明確勾選 allow_clash: true 提交，系統允許送審但標記為 pending
+  const allowedReg = await callApi('POST', '/api/registrations', {
+    activity_id: 4,
+    student_name: '李思涵',
+    grade_class: '五年級(1)班',
+    parent_contact: '13911112221',
+    allow_clash: true,
+  }, stuLi.token);
+  assert.equal(allowedReg.statusCode, 201);
+  assert.equal(allowedReg.json.status, 'pending');
+
+  // 蘇老師若嘗試直接通過李思涵的英文戲劇社報名，因為李思涵已被撞堂的機械人班正式錄取，應觸發 409 APPROVED_CLASH 防護
+  const blockedApprove = await callApi('POST', `/api/registrations/${allowedReg.json.registration.id}/review`, {
+    action: 'approve',
+  }, teacherSu.token);
+  assert.equal(blockedApprove.statusCode, 409);
+  assert.equal(blockedApprove.json.code, 'APPROVED_CLASH');
+
+  // 查詢 clash_only=1 應只回傳有撞堂衝突的報名紀錄
+  const clashOnlyRegs = await callApi('GET', '/api/registrations?clash_only=1', null, admin.token);
+  assert.equal(clashOnlyRegs.statusCode, 200);
+  assert.ok(clashOnlyRegs.json.registrations.length >= 4);
+  assert.ok(clashOnlyRegs.json.registrations.every((r) => r.clashes.length > 0));
 });

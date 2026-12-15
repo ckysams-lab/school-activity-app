@@ -14,21 +14,21 @@ async function renderStudentAttendance(container, ctx) {
   container.innerHTML = `
     <div class="page-header">
       <div>
-        <h2>我的考勤与请假</h2>
-        <div class="page-subtitle">查看已录取活动课程的上课记录与出勤率，支持课前在线提交请假申请</div>
+        <h2>我的考勤與請假</h2>
+        <div class="page-subtitle">查看已錄取活動課程的上課紀錄與出席率，支援課前線上提交請假申請</div>
       </div>
     </div>
 
     <div class="kpi-grid">
       <div class="kpi-card">
-        <div class="kpi-label">累计出勤率</div>
+        <div class="kpi-label">累計出席率</div>
         <div class="kpi-value" style="color:var(--primary);">${stats.rate}%</div>
-        <div class="kpi-sub">已点名 ${stats.totalMarked} 次，实际出勤/迟到 ${stats.attended} 次</div>
+        <div class="kpi-sub">已點名 ${stats.totalMarked} 次，實際出席／遲到 ${stats.attended} 次</div>
       </div>
       <div class="kpi-card">
-        <div class="kpi-label">已排课次总数</div>
+        <div class="kpi-label">已排課次總數</div>
         <div class="kpi-value">${myRecords.length}</div>
-        <div class="kpi-sub">包含已上与待上课次</div>
+        <div class="kpi-sub">包含已上與待上課次</div>
       </div>
     </div>
 
@@ -38,11 +38,11 @@ async function renderStudentAttendance(container, ctx) {
           <table>
             <thead>
               <tr>
-                <th>活动课程</th>
-                <th>课次与日期</th>
-                <th>课程主题</th>
-                <th>考勤状态</th>
-                <th>备注 / 请假原因</th>
+                <th>活動課程</th>
+                <th>課次與日期</th>
+                <th>課程主題</th>
+                <th>考勤狀態</th>
+                <th>備註／請假原因</th>
                 <th>操作</th>
               </tr>
             </thead>
@@ -50,24 +50,24 @@ async function renderStudentAttendance(container, ctx) {
               ${myRecords.map((r) => `
                 <tr>
                   <td><strong>${escapeHtml(r.activity_title)}</strong></td>
-                  <td>第 ${r.session_no} 课 · ${escapeHtml(r.session_date)}</td>
+                  <td>第 ${r.session_no} 課 · ${escapeHtml(r.session_date)}</td>
                   <td>${escapeHtml(r.topic)}</td>
                   <td>
                     ${r.attendance_status
                       ? `<span class="pill pill-${r.attendance_status}">${ATT_STATUS_LABELS[r.attendance_status]}</span>`
-                      : `<span class="pill pill-default">待点名</span>`}
+                      : `<span class="pill pill-default">待點名</span>`}
                   </td>
                   <td style="font-size:12.5px; color:var(--text-muted);">${escapeHtml(r.leave_reason || '-')}</td>
                   <td>
-                    <button class="btn btn-secondary btn-sm" data-leave-session="${r.session_id}" data-title="${escapeHtml(r.activity_title)} 第${r.session_no}课">
-                      ${r.attendance_status === 'leave' ? '修改请假' : '申请请假'}
+                    <button class="btn btn-secondary btn-sm" data-leave-session="${r.session_id}" data-title="${escapeHtml(r.activity_title)} 第${r.session_no}課">
+                      ${r.attendance_status === 'leave' ? '修改請假' : '申請請假'}
                     </button>
                   </td>
                 </tr>
               `).join('')}
             </tbody>
           </table>
-        ` : `<div class="empty-state">您目前还没有已录取课程的排课记录</div>`}
+        ` : `<div class="empty-state">您目前還沒有已錄取課程的排課紀錄</div>`}
       </div>
     </div>
   `;
@@ -76,18 +76,18 @@ async function renderStudentAttendance(container, ctx) {
     btn.onclick = () => {
       const sessionId = Number(btn.dataset.leaveSession);
       const html = `
-        <p style="font-size:13.5px; margin-bottom:12px;">请假课次：<strong>${escapeHtml(btn.dataset.title)}</strong></p>
+        <p style="font-size:13.5px; margin-bottom:12px;">請假課次：<strong>${escapeHtml(btn.dataset.title)}</strong></p>
         <form id="leave-form">
           <div class="form-group">
-            <label>请假原因 *</label>
-            <textarea class="textarea" name="leave_reason" placeholder="例如：生病就医、家庭事务等" required></textarea>
+            <label>請假原因 *</label>
+            <textarea class="textarea" name="leave_reason" placeholder="例如：生病就醫、家庭事務等" required></textarea>
           </div>
           <div class="modal-footer">
-            <button type="submit" class="btn btn-primary">提交请假申请</button>
+            <button type="submit" class="btn btn-primary">提交請假申請</button>
           </div>
         </form>
       `;
-      openModal('在线请假申请', html, (close) => {
+      openModal('線上請假申請', html, (close) => {
         document.getElementById('leave-form').onsubmit = async (e) => {
           e.preventDefault();
           try {
@@ -95,7 +95,7 @@ async function renderStudentAttendance(container, ctx) {
               method: 'POST',
               body: { session_id: sessionId, leave_reason: new FormData(e.target).get('leave_reason') },
             });
-            showToast('请假申请已提交并通知任课老师', 'success');
+            showToast('請假申請已提交並通知任課老師', 'success');
             close();
             renderStudentAttendance(container, ctx);
           } catch (err) {
@@ -113,8 +113,8 @@ async function renderStaffAttendance(container, ctx) {
 
   if (!activities.length) {
     container.innerHTML = `
-      <div class="page-header"><h2>签到与考勤管理</h2></div>
-      <div class="card empty-state">暂无可管理的活动课程，请先在「活动课程」中发布课程。</div>
+      <div class="page-header"><h2>簽到與考勤管理</h2></div>
+      <div class="card empty-state">暫無可管理的活動課程，請先於「活動課程」發布課程。</div>
     `;
     return;
   }
@@ -126,32 +126,32 @@ async function renderStaffAttendance(container, ctx) {
   container.innerHTML = `
     <div class="page-header">
       <div>
-        <h2>签到与考勤管理</h2>
-        <div class="page-subtitle">按课次一键点名签到、记录迟到/请假/缺勤，实时统计每位学生出勤率</div>
+        <h2>簽到與考勤管理</h2>
+        <div class="page-subtitle">按課次一鍵點名簽到、紀錄遲到／請假／缺席，即時統計每位學生出席率</div>
       </div>
-      <button class="btn btn-primary" id="btn-add-session">+ 新增课次</button>
+      <button class="btn btn-primary" id="btn-add-session">+ 新增課次</button>
     </div>
 
     <div class="toolbar">
       <select class="select" id="att-act-select" style="max-width: 280px;">
-        ${activities.map((a) => `<option value="${a.id}">${escapeHtml(a.title)}（已录 ${a.approved_count} 人）</option>`).join('')}
+        ${activities.map((a) => `<option value="${a.id}">${escapeHtml(a.title)}（已錄 ${a.approved_count} 人）</option>`).join('')}
       </select>
       <select class="select" id="att-session-select" style="max-width: 300px;"></select>
-      <button class="btn btn-secondary btn-sm" id="btn-all-present">一键全员出勤</button>
-      <button class="btn btn-success btn-sm" id="btn-save-att">保存本课考勤</button>
+      <button class="btn btn-secondary btn-sm" id="btn-all-present">一鍵全員出席</button>
+      <button class="btn btn-success btn-sm" id="btn-save-att">儲存本課考勤</button>
     </div>
 
     <div class="two-col">
       <div class="card">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
-          <h3 style="font-size:16px;">课堂点名表</h3>
+          <h3 style="font-size:16px;">課堂點名表</h3>
           <span id="att-session-meta" style="font-size:12px; color:var(--text-muted);"></span>
         </div>
         <div class="table-wrap" id="att-roster-wrap"></div>
       </div>
 
       <div class="card">
-        <h3 style="font-size:16px; margin-bottom:12px;">本课程学生出勤统计</h3>
+        <h3 style="font-size:16px; margin-bottom:12px;">本課程學生出席統計</h3>
         <div class="table-wrap" id="att-summary-wrap"></div>
       </div>
     </div>
@@ -161,14 +161,14 @@ async function renderStaffAttendance(container, ctx) {
     const { sessions } = await apiRequest(`/api/activities/${selectedActivityId}/sessions`);
     const sel = document.getElementById('att-session-select');
     if (!sessions.length) {
-      sel.innerHTML = `<option value="">暂无课次，请点击右上角新增</option>`;
+      sel.innerHTML = `<option value="">暫無課次，請點擊右上角新增</option>`;
       selectedSessionId = null;
-      document.getElementById('att-roster-wrap').innerHTML = `<div class="empty-state">请先为该课程新增课次</div>`;
+      document.getElementById('att-roster-wrap').innerHTML = `<div class="empty-state">請先為此課程新增課次</div>`;
       loadSummary();
       return;
     }
     sel.innerHTML = sessions.map((s) =>
-      `<option value="${s.id}">第${s.session_no}课 · ${escapeHtml(s.session_date)} · ${escapeHtml(s.topic)}</option>`
+      `<option value="${s.id}">第${s.session_no}課 · ${escapeHtml(s.session_date)} · ${escapeHtml(s.topic)}</option>`
     ).join('');
     selectedSessionId = sessions[sessions.length - 1].id;
     sel.value = String(selectedSessionId);
@@ -184,14 +184,14 @@ async function renderStaffAttendance(container, ctx) {
       attendance_status: r.attendance_status || 'present',
       leave_reason: r.leave_reason || '',
     }));
-    document.getElementById('att-session-meta').textContent = `${session.session_date} · 共 ${roster.length} 名已录取学生`;
+    document.getElementById('att-session-meta').textContent = `${session.session_date} · 共 ${roster.length} 名已錄取學生`;
     renderRosterTable();
   }
 
   function renderRosterTable() {
     const wrap = document.getElementById('att-roster-wrap');
     if (!currentRoster.length) {
-      wrap.innerHTML = `<div class="empty-state">该课程目前还没有已录取的学生</div>`;
+      wrap.innerHTML = `<div class="empty-state">此課程目前還沒有已錄取的學生</div>`;
       return;
     }
 
@@ -200,9 +200,9 @@ async function renderStaffAttendance(container, ctx) {
       <table>
         <thead>
           <tr>
-            <th>学生</th>
-            <th>考勤状态</th>
-            <th>请假/备注</th>
+            <th>學生</th>
+            <th>考勤狀態</th>
+            <th>請假／備註</th>
           </tr>
         </thead>
         <tbody>
@@ -224,7 +224,7 @@ async function renderStaffAttendance(container, ctx) {
               </td>
               <td>
                 <input class="input" style="padding:5px 8px; font-size:12.5px;"
-                  data-reason-idx="${idx}" value="${escapeHtml(r.leave_reason)}" placeholder="备注或请假事由" />
+                  data-reason-idx="${idx}" value="${escapeHtml(r.leave_reason)}" placeholder="備註或請假事由" />
               </td>
             </tr>
           `).join('')}
@@ -251,16 +251,16 @@ async function renderStaffAttendance(container, ctx) {
     const { summary } = await apiRequest(`/api/attendance/summary?activity_id=${selectedActivityId}`);
     const wrap = document.getElementById('att-summary-wrap');
     if (!summary.length) {
-      wrap.innerHTML = `<div class="empty-state">暂无统计数据</div>`;
+      wrap.innerHTML = `<div class="empty-state">暫無統計數據</div>`;
       return;
     }
     wrap.innerHTML = `
       <table>
         <thead>
           <tr>
-            <th>学生</th>
-            <th>出勤/迟到/请假/缺勤</th>
-            <th>出勤率</th>
+            <th>學生</th>
+            <th>出席／遲到／請假／缺席</th>
+            <th>出席率</th>
           </tr>
         </thead>
         <tbody>
@@ -275,7 +275,7 @@ async function renderStaffAttendance(container, ctx) {
               </td>
               <td>
                 <span class="pill ${s.attendance_rate === null ? 'pill-default' : s.attendance_rate >= 80 ? 'pill-approved' : 'pill-absent'}">
-                  ${s.attendance_rate === null ? '未点名' : `${s.attendance_rate}%`}
+                  ${s.attendance_rate === null ? '未點名' : `${s.attendance_rate}%`}
                 </span>
               </td>
             </tr>
@@ -300,11 +300,11 @@ async function renderStaffAttendance(container, ctx) {
       if (r.attendance_status !== 'leave') r.attendance_status = 'present';
     });
     renderRosterTable();
-    showToast('已标记非请假学生为全员出勤，请点击保存', 'info');
+    showToast('已標記非請假學生為全員出席，請點擊儲存', 'info');
   };
 
   document.getElementById('btn-save-att').onclick = async () => {
-    if (!selectedSessionId) return showToast('请先选择课次', 'error');
+    if (!selectedSessionId) return showToast('請先選擇課次', 'error');
     try {
       await apiRequest(`/api/attendance/session/${selectedSessionId}`, {
         method: 'POST',
@@ -316,7 +316,7 @@ async function renderStaffAttendance(container, ctx) {
           })),
         },
       });
-      showToast('本课考勤已保存！缺勤学生将收到站内提醒', 'success');
+      showToast('本課考勤已儲存！缺席學生將收到站內提醒', 'success');
       loadSummary();
     } catch (err) {
       showToast(err.message, 'error');
@@ -327,19 +327,19 @@ async function renderStaffAttendance(container, ctx) {
     const html = `
       <form id="session-form">
         <div class="form-group">
-          <label>上课日期 *</label>
+          <label>上課日期 *</label>
           <input class="input" type="date" name="session_date" value="${new Date().toISOString().slice(0, 10)}" required />
         </div>
         <div class="form-group">
-          <label>课程主题 *</label>
-          <input class="input" name="topic" placeholder="例如：第3课：循迹传感器编程实践" required />
+          <label>課程主題 *</label>
+          <input class="input" name="topic" placeholder="例如：第3課：循跡感應器編程實踐" required />
         </div>
         <div class="modal-footer">
-          <button type="submit" class="btn btn-primary">创建课次</button>
+          <button type="submit" class="btn btn-primary">建立課次</button>
         </div>
       </form>
     `;
-    openModal('新增课次', html, (close) => {
+    openModal('新增課次', html, (close) => {
       document.getElementById('session-form').onsubmit = async (e) => {
         e.preventDefault();
         const fd = new FormData(e.target);
@@ -348,7 +348,7 @@ async function renderStaffAttendance(container, ctx) {
             method: 'POST',
             body: { session_date: fd.get('session_date'), topic: fd.get('topic') },
           });
-          showToast('新课次创建成功', 'success');
+          showToast('新課次建立成功', 'success');
           close();
           loadSessions();
         } catch (err) {
