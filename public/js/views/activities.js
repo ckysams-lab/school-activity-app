@@ -1,4 +1,4 @@
-import { apiRequest, showToast, openModal, escapeHtml, REG_STATUS_LABELS, WEEKDAY_OPTIONS } from '../api.js';
+import { apiRequest, getToken, showToast, openModal, escapeHtml, REG_STATUS_LABELS, WEEKDAY_OPTIONS } from '../api.js';
 
 const CATEGORIES = ['科技創客', '藝術美術', '體育運動', '社團拓展', '學科競賽'];
 
@@ -14,7 +14,12 @@ export async function renderActivitiesView(container, ctx) {
           ${isStaff ? '發布與管理學校活動課程，設定星期與上課時段以便自動偵測學生撞堂' : '瀏覽本學期開放報名的活動課程，系統會自動提示與您已報課程撞堂的時段'}
         </div>
       </div>
-      ${isStaff ? `<button class="btn btn-primary" id="btn-new-activity">+ 發布新課程</button>` : ''}
+      ${isStaff ? `
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button class="btn btn-secondary" id="btn-import-csv">匯入 CSV 課程</button>
+          <button class="btn btn-primary" id="btn-new-activity">+ 發布新課程</button>
+        </div>
+      ` : ''}
     </div>
 
     <div class="toolbar">
@@ -365,6 +370,91 @@ export async function renderActivitiesView(container, ctx) {
     });
   }
 
+  function openCsvImportModal() {
+    const token = encodeURIComponent(getToken());
+    const html = `
+      <div style="background:var(--surface-subtle); border:1px solid var(--border); border-radius:var(--radius-sm); padding:12px 14px; margin-bottom:14px; font-size:13px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+          <span>支援 Excel 匯出的 UTF-8 CSV 檔案，自動解析星期、時間、老師與名額。</span>
+          <a class="btn btn-secondary btn-sm" href="/api/activities/import-template.csv?token=${token}" download>下載 CSV 範本</a>
+        </div>
+        <div style="color:var(--text-muted); font-size:12px; margin-top:6px;">
+          欄位：課程名稱（必填）、類別、授課老師、每週上課日、開始時間、結束時間、上課地點、開課日期、結課日期、名額上限、是否需審核、課程簡介
+        </div>
+      </div>
+
+      <form id="csv-import-form">
+        <div class="form-group">
+          <label>方式一：選擇本地 CSV 檔案</label>
+          <input class="input" type="file" id="csv-file-input" accept=".csv,text/csv" />
+        </div>
+        <div class="form-group">
+          <label>方式二：檢視或直接貼上 CSV 內容</label>
+          <textarea class="textarea" id="csv-text-input" name="csvText" style="min-height:140px; font-family:monospace; font-size:12.5px;" placeholder="課程名稱,類別,授課老師,每週上課日,開始時間,結束時間,上課地點,開課日期,結課日期,名額上限,是否需審核,課程簡介"></textarea>
+        </div>
+        <div id="csv-import-result" style="font-size:13px; margin-bottom:8px;"></div>
+        <div class="modal-footer">
+          <button type="submit" class="btn btn-primary" id="btn-submit-csv">開始批次匯入</button>
+        </div>
+      </form>
+    `;
+
+    openModal('CSV 批次匯入活動課程', html, (close) => {
+      const fileInput = document.getElementById('csv-file-input');
+      const textInput = document.getElementById('csv-text-input');
+      const resultEl = document.getElementById('csv-import-result');
+
+      fileInput.onchange = async () => {
+        const file = fileInput.files?.[0];
+        if (!file) return;
+        const buf = await file.arrayBuffer();
+        let text = new TextDecoder('utf-8').decode(buf);
+        // 若檔案為傳統 Big5 編碼（出現大量亂碼替換字元），自動嘗試以 Big5 解碼
+        if (text.includes('\uFFFD')) {
+          try {
+            text = new TextDecoder('big5').decode(buf);
+          } catch {}
+        }
+        textInput.value = text.replace(/^\uFEFF/, '');
+        const lineCount = textInput.value.trim().split(/\r?\n/).filter(Boolean).length;
+        resultEl.innerHTML = `<span style="color:var(--primary);">已載入檔案「${escapeHtml(file.name)}」（共 ${Math.max(0, lineCount - 1)} 筆課程資料待匯入）</span>`;
+      };
+
+      document.getElementById('csv-import-form').onsubmit = async (e) => {
+        e.preventDefault();
+        const csvText = textInput.value.trim();
+        if (!csvText) {
+          showToast('請先選擇 CSV 檔案或貼上 CSV 內容', 'error');
+          return;
+        }
+        try {
+          const res = await apiRequest('/api/activities/import-csv', {
+            method: 'POST',
+            body: { csvText },
+          });
+          if (res.importedCount > 0) {
+            showToast(`成功匯入 ${res.importedCount} 門活動課程！${res.skippedCount ? `（略過 ${res.skippedCount} 筆）` : ''}`, 'success');
+            await loadList();
+          }
+          if (res.errors?.length) {
+            resultEl.innerHTML = `
+              <div class="clash-inline-warn">
+                <strong>匯入完成：成功 ${res.importedCount} 門，略過 ${res.skippedCount} 筆：</strong>
+                <ul style="margin:6px 0 0 18px;">
+                  ${res.errors.map((er) => `<li>第 ${er.row} 列：${escapeHtml(er.message)}</li>`).join('')}
+                </ul>
+              </div>
+            `;
+          } else {
+            close();
+          }
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      };
+    });
+  }
+
   document.getElementById('act-search').oninput = loadList;
   document.getElementById('act-category').onchange = loadList;
   if (document.getElementById('act-mine-only')) {
@@ -372,6 +462,9 @@ export async function renderActivitiesView(container, ctx) {
   }
   if (document.getElementById('btn-new-activity')) {
     document.getElementById('btn-new-activity').onclick = () => openActivityFormModal(null);
+  }
+  if (document.getElementById('btn-import-csv')) {
+    document.getElementById('btn-import-csv').onclick = () => openCsvImportModal();
   }
 
   await loadList();

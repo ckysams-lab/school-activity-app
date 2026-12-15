@@ -283,3 +283,29 @@ test('6. 學生課程時間衝突（撞堂）自動偵測、報名警示與審�
   assert.ok(clashOnlyRegs.json.registrations.length >= 4);
   assert.ok(clashOnlyRegs.json.registrations.every((r) => r.clashes.length > 0));
 });
+
+test('7. CSV 範本下載與活動課程批次匯入功能', async () => {
+  const admin = await loginAs('admin');
+
+  // 下載 CSV 範本
+  const tplRes = await callApi('GET', `/api/activities/import-template.csv?token=${admin.token}`);
+  assert.equal(tplRes.statusCode, 200);
+  assert.ok(tplRes.raw.startsWith('\uFEFF'));
+  assert.ok(tplRes.raw.includes('課程名稱,類別,授課老師,每週上課日'));
+
+  // 批次匯入（含 2 筆有效課程 + 1 筆時間無效的錯誤列）
+  const csvText = [
+    '課程名稱,類別,授課老師,每週上課日,開始時間,結束時間,上課地點,開課日期,結課日期,名額上限,是否需審核,課程簡介',
+    '校園合唱團與聲樂訓練,藝術美術,蘇婉清老師,星期二,16:00,17:30,音樂室 102,2026-12-22,2027-01-26,25,是,"訓練發聲技巧，參加校際演出"',
+    '趣味奧數與邏輯思維班,學科競賽,林明遠老師,星期四,16:00,17:15,教學樓 305,2026-12-24,2027-01-28,18,否,培養解題思維',
+    '時間錯誤測試班,社團拓展,林明遠老師,星期五,17:30,16:00,教室 101,2026-12-25,2027-01-29,10,是,應被略過',
+  ].join('\r\n');
+
+  const impRes = await callApi('POST', '/api/activities/import-csv', { csvText }, admin.token);
+  assert.equal(impRes.statusCode, 200);
+  assert.equal(impRes.json.importedCount, 2);
+  assert.equal(impRes.json.skippedCount, 1);
+  assert.equal(impRes.json.activities[0].schedule_text, '逢星期二 16:00 - 17:30');
+  assert.equal(impRes.json.activities[0].teacher_name, '蘇婉清老師');
+  assert.equal(impRes.json.activities[1].require_approval, 0);
+});

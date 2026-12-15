@@ -1,7 +1,7 @@
 {
   "name": "school-activity-app",
   "version": "1.0.0",
-  "description": "学校活动课程报名与后续跟进管理系统（全栈 Web 应用）",
+  "description": "學校活動課程報名與後續跟進管理系統（全端 Web 應用）",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

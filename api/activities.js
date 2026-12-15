@@ -1,6 +1,72 @@
 const { db } = require('../db/database');
-const { sendJson, parseBody, requireAuth } = require('./helpers');
-const { formatScheduleText, findStudentClashesForActivity } = require('./schedule');
+const { sendJson, sendCsv, escapeCsvCell, parseBody, requireAuth } = require('./helpers');
+const { formatScheduleText, normalizeSchedule, findStudentClashesForActivity } = require('./schedule');
+
+function parseCsvRows(text) {
+  const clean = String(text || '').replace(/^\uFEFF/, '');
+  const rows = [];
+  let row = [];
+  let cell = '';
+  let inQuotes = false;
+
+  for (let i = 0; i < clean.length; i++) {
+    const ch = clean[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (clean[i + 1] === '"') {
+          cell += '"';
+          i++;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        cell += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ',') {
+      row.push(cell.trim());
+      cell = '';
+    } else if (ch === '\r' || ch === '\n') {
+      if (ch === '\r' && clean[i + 1] === '\n') i++;
+      row.push(cell.trim());
+      if (row.some((c) => c !== '')) rows.push(row);
+      row = [];
+      cell = '';
+    } else {
+      cell += ch;
+    }
+  }
+  row.push(cell.trim());
+  if (row.some((c) => c !== '')) rows.push(row);
+  return rows;
+}
+
+function parseWeekdayCell(val) {
+  const s = String(val || '').trim();
+  if (!s) return null;
+  if (/^[1-7]$/.test(s)) return Number(s);
+  const map = { '一': 1, '二': 2, '三': 3, '四': 4, '五': 5, '六': 6, '日': 7, '天': 7 };
+  for (const [k, v] of Object.entries(map)) {
+    if (s.includes(k)) return v;
+  }
+  const eng = s.toLowerCase();
+  if (eng.startsWith('mon')) return 1;
+  if (eng.startsWith('tue')) return 2;
+  if (eng.startsWith('wed')) return 3;
+  if (eng.startsWith('thu')) return 4;
+  if (eng.startsWith('fri')) return 5;
+  if (eng.startsWith('sat')) return 6;
+  if (eng.startsWith('sun')) return 7;
+  return null;
+}
+
+function parseApprovalCell(val) {
+  const s = String(val || '').trim().toLowerCase();
+  if (!s) return 1;
+  if (['否', '免審核', '免', '不需', '不需要', '0', 'false', 'no', 'n'].includes(s)) return 0;
+  return 1;
+}
 
 function enrichActivity(row, currentUserId) {
   const counts = db.prepare(`
@@ -41,6 +107,153 @@ function enrichActivity(row, currentUserId) {
 
 async function handleActivityRoutes(req, res, urlObj) {
   const { pathname } = urlObj;
+
+  // GET /api/activities/import-template.csv — 下載繁體中文課程匯入 CSV 範本
+  if (pathname === '/api/activities/import-template.csv' && req.method === 'GET') {
+    const user = requireAuth(req, res, urlObj, ['admin', 'teacher']);
+    if (!user) return;
+    const headers = ['課程名稱', '類別', '授課老師', '每週上課日', '開始時間', '結束時間', '上課地點', '開課日期', '結課日期', '名額上限', '是否需審核', '課程簡介'];
+    const sampleRows = [
+      ['校園合唱團與聲樂訓練', '藝術美術', '蘇婉清老師', '星期二', '16:00', '17:30', '音樂室 102', '2026-12-22', '2027-01-26', '25', '是', '訓練發聲技巧與多聲部合唱，參加校際音樂節演出。'],
+      ['趣味奧數與邏輯思維班', '學科競賽', '林明遠老師', '星期四', '16:00', '17:15', '教學樓 305', '2026-12-24', '2027-01-28', '18', '否', '透過趣味數學遊戲培養解題思維與邏輯能力。'],
+    ];
+    const csv = [headers, ...sampleRows].map((r) => r.map(escapeCsvCell).join(',')).join('\r\n');
+    return sendCsv(res, '活動課程匯入範本.csv', csv);
+  }
+
+  // POST /api/activities/import-csv — 批次匯入活動課程
+  if (pathname === '/api/activities/import-csv' && req.method === 'POST') {
+    const user = requireAuth(req, res, urlObj, ['admin', 'teacher']);
+    if (!user) return;
+
+    const body = await parseBody(req);
+    const csvText = String(body.csvText || '');
+    if (!csvText.trim()) {
+      return sendJson(res, 400, { error: '請上傳或貼上 CSV 內容' });
+    }
+
+    const rows = parseCsvRows(csvText);
+    if (rows.length < 2) {
+      return sendJson(res, 400, { error: 'CSV 檔案至少需要包含 1 列標題及 1 列課程資料' });
+    }
+
+    const headerAliases = {
+      title: ['課程名稱', '活動課程', '活動名稱', '名稱', 'title', 'name'],
+      category: ['類別', '課程類別', '分類', 'category'],
+      teacher: ['授課老師', '負責老師', '老師', '導師', 'teacher', 'teacher_name'],
+      day_of_week: ['每週上課日', '上課日', '星期', 'day_of_week', 'weekday'],
+      start_time: ['開始時間', '上課時間(起)', 'start_time'],
+      end_time: ['結束時間', '下課時間', 'end_time'],
+      schedule_text: ['上課時間', '上課時段', '時間安排', 'schedule_text', 'schedule'],
+      location: ['上課地點', '活動地點', '地點', 'location'],
+      start_date: ['開課日期', '開始日期', 'start_date'],
+      end_date: ['結課日期', '結束日期', 'end_date'],
+      capacity: ['名額上限', '名額', '人數上限', 'capacity'],
+      require_approval: ['是否需審核', '需審核', '審核', 'require_approval'],
+      description: ['課程簡介', '簡介', '說明', '備註', 'description'],
+    };
+
+    const rawHeaders = rows[0].map((h) => h.trim().toLowerCase());
+    const colIndex = {};
+    for (const [field, aliases] of Object.entries(headerAliases)) {
+      const idx = rawHeaders.findIndex((h) => aliases.some((a) => a.toLowerCase() === h));
+      if (idx !== -1) colIndex[field] = idx;
+    }
+
+    if (colIndex.title === undefined) {
+      return sendJson(res, 400, { error: 'CSV 標題列缺少必要欄位「課程名稱」（可先下載範本查看格式）' });
+    }
+
+    const allTeachers = db.prepare("SELECT id, username, name FROM users WHERE role IN ('teacher', 'admin')").all();
+    const insertAct = db.prepare(`
+      INSERT INTO activities (
+        title, category, description, teacher_id, location, schedule_text,
+        day_of_week, start_time, end_time,
+        start_date, end_date, capacity, require_approval, status, created_by
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?)
+    `);
+    const insertSession = db.prepare(`
+      INSERT INTO class_sessions (activity_id, session_no, session_date, topic)
+      VALUES (?, 1, ?, '第1課：開班導學與基礎入門')
+    `);
+
+    const imported = [];
+    const errors = [];
+
+    for (let i = 1; i < rows.length; i++) {
+      const r = rows[i];
+      const rowNum = i + 1;
+      const getVal = (field) => (colIndex[field] !== undefined ? (r[colIndex[field]] || '').trim() : '');
+
+      const title = getVal('title');
+      if (!title) {
+        errors.push({ row: rowNum, message: '課程名稱為空，已跳過' });
+        continue;
+      }
+
+      const category = getVal('category') || '社團拓展';
+      const description = getVal('description');
+      const location = getVal('location');
+      const start_date = getVal('start_date');
+      const end_date = getVal('end_date');
+      const capRaw = getVal('capacity');
+      const capacity = capRaw ? Math.max(1, Number(capRaw) || 20) : 20;
+      const require_approval = parseApprovalCell(getVal('require_approval'));
+
+      let day_of_week = parseWeekdayCell(getVal('day_of_week'));
+      let start_time = getVal('start_time');
+      let end_time = getVal('end_time');
+      const rawSchedule = getVal('schedule_text');
+
+      if ((!day_of_week || !start_time || !end_time) && rawSchedule) {
+        const parsed = normalizeSchedule({ schedule_text: rawSchedule, day_of_week, start_time, end_time });
+        day_of_week = day_of_week || parsed.day_of_week;
+        start_time = start_time || parsed.start_time;
+        end_time = end_time || parsed.end_time;
+      }
+
+      if (start_time && end_time && start_time >= end_time) {
+        errors.push({ row: rowNum, message: `《${title}》結束時間必須晚於開始時間，已跳過` });
+        continue;
+      }
+
+      const schedule_text = formatScheduleText(day_of_week, start_time, end_time, rawSchedule);
+
+      let teacher_id = user.id;
+      if (user.role === 'admin') {
+        const teacherVal = getVal('teacher');
+        if (teacherVal) {
+          const matched = allTeachers.find(
+            (t) => t.name === teacherVal || t.username === teacherVal || t.name.includes(teacherVal)
+          );
+          if (matched) teacher_id = matched.id;
+        }
+      }
+
+      const resInsert = insertAct.run(
+        title, category, description, teacher_id, location, schedule_text,
+        day_of_week, start_time, end_time,
+        start_date, end_date, capacity, require_approval, user.id
+      );
+      const newId = Number(resInsert.lastInsertRowid);
+      if (start_date) {
+        insertSession.run(newId, start_date);
+      }
+
+      const created = db.prepare(`
+        SELECT a.*, u.name AS teacher_name, u.phone AS teacher_phone
+        FROM activities a JOIN users u ON u.id = a.teacher_id WHERE a.id = ?
+      `).get(newId);
+      imported.push(enrichActivity(created, null));
+    }
+
+    return sendJson(res, 200, {
+      importedCount: imported.length,
+      skippedCount: errors.length,
+      errors,
+      activities: imported,
+    });
+  }
 
   if (pathname === '/api/activities' && req.method === 'GET') {
     const user = requireAuth(req, res, urlObj);
