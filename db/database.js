@@ -149,6 +149,15 @@ function initSchema() {
   if (!regCols.includes('priority_rank')) {
     db.exec('ALTER TABLE registrations ADD COLUMN priority_rank INTEGER NOT NULL DEFAULT 1;');
   }
+
+  // Indexes for fast queries with 700+ students & thousands of registrations
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_reg_activity_status ON registrations(activity_id, status);
+    CREATE INDEX IF NOT EXISTS idx_reg_student_status ON registrations(student_id, status);
+    CREATE INDEX IF NOT EXISTS idx_att_activity_student ON attendance_records(activity_id, student_id);
+    CREATE INDEX IF NOT EXISTS idx_att_session ON attendance_records(session_id);
+    CREATE INDEX IF NOT EXISTS idx_notif_user_read ON notifications(user_id, is_read);
+  `);
 }
 
 function createNotification(userId, title, content) {

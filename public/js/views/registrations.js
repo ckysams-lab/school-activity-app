@@ -39,7 +39,7 @@ export async function renderRegistrationsView(container, ctx) {
               </tr>
             </thead>
             <tbody>
-              ${clashPairs.map((c) => `
+              ${clashPairs.slice(0, 15).map((c) => `
                 <tr>
                   <td><strong>${escapeHtml(c.student_name)}</strong> <span style="font-size:12px; color:var(--text-muted);">${escapeHtml(c.grade_class)}</span></td>
                   <td><span class="pill pill-clash">${escapeHtml(c.weekday_label || '時段重疊')}</span></td>
@@ -60,6 +60,7 @@ export async function renderRegistrationsView(container, ctx) {
               `).join('')}
             </tbody>
           </table>
+          ${clashPairs.length > 15 ? `<div style="font-size:12.5px; color:#991b1b; margin-top:8px;">僅預覽前 15 組衝突（全校共 ${clashPairs.length} 組），可勾選下方「僅顯示撞堂衝突」逐項處理。</div>` : ''}
         </div>
       </div>
     ` : ''}
@@ -106,7 +107,11 @@ export async function renderRegistrationsView(container, ctx) {
       return;
     }
 
-    wrap.innerHTML = `
+    let regLimit = 60;
+
+    function renderRegRows() {
+      const shown = registrations.slice(0, regLimit);
+      wrap.innerHTML = `
       <table>
         <thead>
           <tr>
@@ -118,7 +123,7 @@ export async function renderRegistrationsView(container, ctx) {
           </tr>
         </thead>
         <tbody>
-          ${registrations.map((r) => {
+          ${shown.map((r) => {
             const rankText = r.status === 'waitlisted' && r.waitlist_rank ? ` (第 ${r.waitlist_rank} 位)` : '';
             const clashes = r.clashes || [];
             let ops = '';
@@ -182,9 +187,23 @@ export async function renderRegistrationsView(container, ctx) {
           }).join('')}
         </tbody>
       </table>
+      ${registrations.length > regLimit ? `
+        <div style="text-align:center; padding:14px 0 4px;">
+          <button class="btn btn-secondary" id="btn-more-regs">
+            載入更多報名紀錄（目前顯示 ${shown.length} / 共 ${registrations.length} 筆）
+          </button>
+        </div>
+      ` : ''}
     `;
 
-    wrap.querySelectorAll('[data-review-id]').forEach((btn) => {
+      if (document.getElementById('btn-more-regs')) {
+        document.getElementById('btn-more-regs').onclick = () => {
+          regLimit += 80;
+          renderRegRows();
+        };
+      }
+
+      wrap.querySelectorAll('[data-review-id]').forEach((btn) => {
       btn.onclick = () => {
         const reg = registrations.find((x) => x.id === Number(btn.dataset.reviewId));
         openReviewModal(reg, btn.dataset.action);
@@ -211,6 +230,9 @@ export async function renderRegistrationsView(container, ctx) {
         }
       };
     });
+    }
+
+    renderRegRows();
   }
 
   function openReviewModal(reg, action) {

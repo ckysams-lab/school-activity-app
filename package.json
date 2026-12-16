@@ -6,6 +6,7 @@
   "scripts": {
     "start": "node server.js",
     "seed": "node db/seed.js",
+    "seed:700": "node db/seed-700.js",
     "test": "node --test tests/app.test.js"
   },
   "engines": {

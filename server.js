@@ -1,7 +1,9 @@
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
+const { db } = require('./db/database');
 const { seedIfEmpty } = require('./db/seed');
+const { seed700SchoolSimulation } = require('./db/seed-700');
 const { sendJson } = require('./api/helpers');
 const { handleAuthRoutes } = require('./api/auth');
 const { handleActivityRoutes } = require('./api/activities');
@@ -10,8 +12,15 @@ const { handleAttendanceRoutes } = require('./api/attendance');
 const { handleFollowupRoutes } = require('./api/followups');
 const { handleExportRoutes } = require('./api/exports');
 
-// Ensure sample data exists on first launch
-seedIfEmpty(false);
+// 首次啟動自動初始化資料（設定 SEED_MODE=700 時自動生成 700 名學生全校實況資料）
+const existingUsers = db.prepare('SELECT COUNT(*) AS cnt FROM users').get().cnt;
+if (existingUsers === 0) {
+  if (process.env.SEED_MODE === '700') {
+    seed700SchoolSimulation();
+  } else {
+    seedIfEmpty(false);
+  }
+}
 
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const PORT = Number(process.env.PORT) || 3080;

@@ -72,7 +72,11 @@ export async function renderStudentsOverviewView(container, ctx) {
       return;
     }
 
-    listEl.innerHTML = students.map((st) => {
+    let visibleLimit = 30;
+
+    function renderStudentCards() {
+      const slice = students.slice(0, visibleLimit);
+      listEl.innerHTML = slice.map((st) => {
       const isZero = st.fairness_flag === 'zero_approved';
       const isMulti = st.fairness_flag === 'multi_approved';
       const borderStyle = isZero
@@ -149,7 +153,25 @@ export async function renderStudentsOverviewView(container, ctx) {
           </div>
         </div>
       `;
-    }).join('');
+      }).join('') + (students.length > visibleLimit ? `
+        <div style="text-align:center; padding:8px 0;">
+          <button class="btn btn-secondary" id="btn-more-students">
+            載入更多學生（目前顯示 ${slice.length} / 共 ${students.length} 位）
+          </button>
+        </div>
+      ` : '');
+
+      if (document.getElementById('btn-more-students')) {
+        document.getElementById('btn-more-students').onclick = () => {
+          visibleLimit += 40;
+          renderStudentCards();
+        };
+      }
+
+      wireStudentActions();
+    }
+
+    function wireStudentActions() {
 
     listEl.querySelectorAll('[data-quick-approve]').forEach((btn) => {
       btn.onclick = async () => {
@@ -221,6 +243,9 @@ export async function renderStudentsOverviewView(container, ctx) {
         }
       };
     });
+    }
+
+    renderStudentCards();
   }
 
   document.getElementById('stu-search').oninput = loadOverview;

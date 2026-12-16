@@ -59,7 +59,7 @@ export async function renderReportsView(container) {
               </tr>
             </thead>
             <tbody>
-              ${clashPairs.map((c) => `
+              ${clashPairs.slice(0, 20).map((c) => `
                 <tr>
                   <td><strong>${escapeHtml(c.student_name)}</strong></td>
                   <td>${escapeHtml(c.grade_class)}</td>
@@ -70,6 +70,7 @@ export async function renderReportsView(container) {
               `).join('')}
             </tbody>
           </table>
+          ${clashPairs.length > 20 ? `<div style="font-size:12.5px; color:#991b1b; margin-top:8px;">此處預覽前 20 組衝突（全校共 ${clashPairs.length} 組），請前往「報名與撞堂」篩選處理或匯出 CSV。</div>` : ''}
         </div>
       </div>
     ` : ''}
