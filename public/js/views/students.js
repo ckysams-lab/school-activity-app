@@ -124,7 +124,10 @@ export async function renderStudentsOverviewView(container, ctx) {
                   let ops = '';
                   if (app.can_review) {
                     if (app.status === 'pending' || app.status === 'waitlisted' || app.status === 'rejected') {
-                      ops += `<button class="btn btn-success btn-sm" data-quick-approve="${app.registration_id}">通過錄取</button> `;
+                      const approveLabel = isZero && app.in_reserved_zone
+                        ? `🌟 動用預留位錄取（餘 ${app.reserved_remaining}）`
+                        : '通過錄取';
+                      ops += `<button class="btn ${isZero && app.in_reserved_zone ? 'btn-warning' : 'btn-success'} btn-sm" data-quick-approve="${app.registration_id}">${approveLabel}</button> `;
                     }
                     if (app.status === 'pending' || app.status === 'waitlisted') {
                       ops += `<button class="btn btn-danger btn-sm" data-quick-reject="${app.registration_id}">駁回</button>`;
@@ -177,14 +180,33 @@ export async function renderStudentsOverviewView(container, ctx) {
       btn.onclick = async () => {
         const regId = btn.dataset.quickApprove;
         try {
-          await apiRequest(`/api/registrations/${regId}/review`, {
+          const res = await apiRequest(`/api/registrations/${regId}/review`, {
             method: 'POST',
             body: { action: 'approve', review_comment: '經公平分配總覽優先審核通過' },
           });
-          showToast('已通過錄取並通知學生／家長！', 'success');
+          showToast(
+            res.usedReservedSpot ? '已動用「零錄取彈性預留名額」錄取並通知學生／家長！' : '已通過錄取並通知學生／家長！',
+            'success'
+          );
           await ctx.refreshHeader();
           loadOverview();
         } catch (err) {
+          if (err.data?.code === 'RESERVED_SPOT_ONLY') {
+            if (confirm(`${err.message}\n\n是否仍要特批動用彈性預留名額？`)) {
+              try {
+                await apiRequest(`/api/registrations/${regId}/review`, {
+                  method: 'POST',
+                  body: { action: 'approve', review_comment: '教務特批動用彈性預留名額', use_reserved: true },
+                });
+                showToast('已特批動用預留位通過錄取', 'success');
+                await ctx.refreshHeader();
+                loadOverview();
+              } catch (e2) {
+                showToast(e2.message, 'error');
+              }
+            }
+            return;
+          }
           if (err.data?.code === 'APPROVED_CLASH') {
             if (confirm(`${err.message}\n\n是否仍要強制通過此課程？`)) {
               try {

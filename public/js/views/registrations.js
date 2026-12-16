@@ -276,15 +276,35 @@ export async function renderRegistrationsView(container, ctx) {
         e.preventDefault();
         const review_comment = new FormData(e.target).get('review_comment');
         try {
-          await apiRequest(`/api/registrations/${reg.id}/review`, {
+          const res = await apiRequest(`/api/registrations/${reg.id}/review`, {
             method: 'POST',
             body: { action, review_comment },
           });
-          showToast(`已完成審核：${label}`, 'success');
+          showToast(
+            res.usedReservedSpot ? `已動用零錄取彈性預留名額通過錄取！` : `已完成審核：${label}`,
+            'success'
+          );
           close();
           await ctx.refreshHeader();
           renderRegistrationsView(container, ctx);
         } catch (err) {
+          if (err.data?.code === 'RESERVED_SPOT_ONLY') {
+            if (confirm(`${err.message}\n\n是否確定要特批動用彈性預留名額錄取此學生？`)) {
+              try {
+                await apiRequest(`/api/registrations/${reg.id}/review`, {
+                  method: 'POST',
+                  body: { action, review_comment, use_reserved: true },
+                });
+                showToast('已特批動用彈性預留名額通過錄取', 'success');
+                close();
+                await ctx.refreshHeader();
+                renderRegistrationsView(container, ctx);
+              } catch (err2) {
+                showToast(err2.message, 'error');
+              }
+            }
+            return;
+          }
           if (err.data?.code === 'APPROVED_CLASH') {
             if (confirm(`${err.message}\n\n是否確定要強制同時錄取該學生？`)) {
               try {

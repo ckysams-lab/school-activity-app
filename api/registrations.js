@@ -37,12 +37,30 @@ function promoteNextWaitlisted(activityId) {
 
   if (approvedCount >= activity.capacity) return null;
 
-  const nextWait = db.prepare(`
-    SELECT * FROM registrations
-    WHERE activity_id = ? AND status = 'waitlisted'
-    ORDER BY created_at ASC, id ASC
-    LIMIT 1
-  `).get(activityId);
+  const reservedSpots = Math.min(Math.max(0, Number(activity.reserved_spots) || 0), Math.max(0, activity.capacity - 1));
+  const generalCapacity = Math.max(0, activity.capacity - reservedSpots);
+  const inReservedZone = approvedCount >= generalCapacity;
+
+  // 若僅餘「零錄取彈性預留位」，優先遞補目前 0 錄取的候補學生
+  let nextWait = null;
+  if (inReservedZone) {
+    nextWait = db.prepare(`
+      SELECT r.* FROM registrations r
+      WHERE r.activity_id = ? AND r.status = 'waitlisted'
+        AND NOT EXISTS (
+          SELECT 1 FROM registrations r2 WHERE r2.student_id = r.student_id AND r2.status = 'approved'
+        )
+      ORDER BY r.priority_rank ASC, r.created_at ASC, r.id ASC
+      LIMIT 1
+    `).get(activityId);
+  } else {
+    nextWait = db.prepare(`
+      SELECT * FROM registrations
+      WHERE activity_id = ? AND status = 'waitlisted'
+      ORDER BY created_at ASC, id ASC
+      LIMIT 1
+    `).get(activityId);
+  }
 
   if (!nextWait) return null;
 
@@ -91,7 +109,8 @@ async function handleRegistrationRoutes(req, res, urlObj) {
       SELECT r.id AS registration_id, r.student_id, r.student_name, r.grade_class, r.parent_contact,
              r.status, r.priority_rank, r.note, r.review_comment, r.created_at,
              a.id AS activity_id, a.title AS activity_title, a.category, a.teacher_id,
-             a.schedule_text, a.day_of_week, a.start_time, a.end_time, a.capacity,
+             a.schedule_text, a.day_of_week, a.start_time, a.end_time, a.capacity, a.reserved_spots,
+             (SELECT COUNT(*) FROM registrations ra WHERE ra.activity_id = a.id AND ra.status = 'approved') AS act_approved_count,
              t.name AS teacher_name
       FROM registrations r
       JOIN activities a ON a.id = r.activity_id
@@ -131,6 +150,12 @@ async function handleRegistrationRoutes(req, res, urlObj) {
       else if (r.status === 'rejected') st.rejected_count++;
       if (clashes.length > 0) st.clash_count++;
 
+      const reservedSpots = Math.min(Math.max(0, Number(r.reserved_spots) || 0), Math.max(0, r.capacity - 1));
+      const generalCap = Math.max(0, r.capacity - reservedSpots);
+      const actApproved = r.act_approved_count || 0;
+      const reservedRemaining = Math.max(0, r.capacity - Math.max(actApproved, generalCap));
+      const totalRemaining = Math.max(0, r.capacity - actApproved);
+
       st.applications.push({
         registration_id: r.registration_id,
         activity_id: r.activity_id,
@@ -144,6 +169,10 @@ async function handleRegistrationRoutes(req, res, urlObj) {
         priority_rank: r.priority_rank || 1,
         review_comment: r.review_comment,
         clashes,
+        reserved_spots: reservedSpots,
+        reserved_remaining: reservedRemaining,
+        total_remaining: totalRemaining,
+        in_reserved_zone: actApproved >= generalCap && totalRemaining > 0,
         can_review: user.role === 'admin' || r.teacher_id === user.id,
       });
     }
@@ -343,11 +372,16 @@ async function handleRegistrationRoutes(req, res, urlObj) {
       "SELECT COUNT(*) AS cnt FROM registrations WHERE activity_id = ? AND status = 'approved'"
     ).get(activity_id).cnt;
 
+    const reservedSpots = Math.min(Math.max(0, Number(activity.reserved_spots) || 0), Math.max(0, activity.capacity - 1));
+    const generalCapacity = Math.max(0, activity.capacity - reservedSpots);
+
     let initialStatus;
     let reviewComment = '';
-    if (approvedCount >= activity.capacity) {
+    if (approvedCount >= generalCapacity) {
       initialStatus = 'waitlisted';
-      reviewComment = '名額已滿，系統自動排入候補隊列';
+      reviewComment = approvedCount < activity.capacity
+        ? `公開名額已滿（尚保留 ${activity.capacity - approvedCount} 個零錄取學生彈性預留位），已自動排入候補隊列`
+        : '名額已滿，系統自動排入候補隊列';
     } else if (activity.require_approval || clashes.length > 0) {
       // 即使原課程免審核，如存在撞堂亦自動轉為「待審核」以便老師／教務把關
       initialStatus = 'pending';
@@ -400,7 +434,7 @@ async function handleRegistrationRoutes(req, res, urlObj) {
     if (!user) return;
     const regId = Number(reviewMatch[1]);
     const reg = db.prepare(`
-      SELECT r.*, a.title AS activity_title, a.teacher_id, a.capacity,
+      SELECT r.*, a.title AS activity_title, a.teacher_id, a.capacity, a.reserved_spots,
              a.schedule_text, a.day_of_week, a.start_time, a.end_time, a.start_date, a.end_date
       FROM registrations r JOIN activities a ON a.id = r.activity_id
       WHERE r.id = ?
@@ -413,8 +447,9 @@ async function handleRegistrationRoutes(req, res, urlObj) {
 
     const body = await parseBody(req);
     const action = body.action;
-    const review_comment = (body.review_comment || '').trim();
+    let review_comment = (body.review_comment || '').trim();
     const force_approve = body.force_approve === true;
+    const use_reserved = body.use_reserved === true;
 
     if (!['approve', 'reject', 'waitlist'].includes(action)) {
       return sendJson(res, 400, { error: '不支援的審核操作' });
@@ -422,6 +457,7 @@ async function handleRegistrationRoutes(req, res, urlObj) {
 
     const nextStatus = action === 'approve' ? 'approved' : action === 'reject' ? 'rejected' : 'waitlisted';
     const wasApproved = reg.status === 'approved';
+    let usedReservedSpot = false;
 
     if (nextStatus === 'approved' && !wasApproved) {
       const approvedCount = db.prepare(
@@ -430,8 +466,33 @@ async function handleRegistrationRoutes(req, res, urlObj) {
 
       if (approvedCount >= reg.capacity) {
         return sendJson(res, 400, {
-          error: `該課程已達名額上限（${reg.capacity}人），無法直接通過。可先保留在候補隊列或調高課程名額。`,
+          error: `該課程已達總名額上限（${reg.capacity}人），無法直接通過。可先保留在候補隊列或調高課程名額。`,
         });
+      }
+
+      const reservedSpots = Math.min(Math.max(0, Number(reg.reserved_spots) || 0), Math.max(0, reg.capacity - 1));
+      const generalCapacity = Math.max(0, reg.capacity - reservedSpots);
+      if (approvedCount >= generalCapacity && reservedSpots > 0) {
+        const studentApprovedCount = db.prepare(
+          "SELECT COUNT(*) AS cnt FROM registrations WHERE student_id = ? AND status = 'approved'"
+        ).get(reg.student_id).cnt;
+
+        if (studentApprovedCount > 0 && !use_reserved) {
+          const leftReserved = reg.capacity - approvedCount;
+          return sendJson(res, 409, {
+            error: `此課程公開名額已滿，目前僅餘 ${leftReserved} 個「零錄取學生彈性預留名額」；該學生已錄取 ${studentApprovedCount} 門課程，建議保留此名額予 0 錄取同學。`,
+            code: 'RESERVED_SPOT_ONLY',
+            leftReserved,
+            studentApprovedCount,
+          });
+        }
+
+        usedReservedSpot = true;
+        if (!review_comment) {
+          review_comment = studentApprovedCount === 0
+            ? '動用「零錄取學生彈性預留名額」優先錄取'
+            : '教務／老師特批動用彈性預留名額錄取';
+        }
       }
 
       // 檢查該學生是否已在其他撞堂課程中被正式錄取
@@ -470,7 +531,7 @@ async function handleRegistrationRoutes(req, res, urlObj) {
       promoted = promoteNextWaitlisted(reg.activity_id);
     }
 
-    return sendJson(res, 200, { ok: true, status: nextStatus, promoted });
+    return sendJson(res, 200, { ok: true, status: nextStatus, promoted, usedReservedSpot });
   }
 
   // POST /api/registrations/:id/cancel

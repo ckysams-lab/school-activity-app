@@ -122,8 +122,8 @@ function seed700SchoolSimulation() {
       INSERT INTO activities (
         title, category, description, teacher_id, location, schedule_text,
         day_of_week, start_time, end_time,
-        start_date, end_date, capacity, require_approval, status, created_by
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?)
+        start_date, end_date, capacity, reserved_spots, require_approval, status, created_by
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?)
     `);
 
     const activityDefs = [
@@ -158,14 +158,15 @@ function seed700SchoolSimulation() {
     const activities = [];
     for (const def of activityDefs) {
       const [title, category, desc, tIdx, loc, dow, st, et, cap, reqApp] = def;
+      const reservedSpots = 2; // 每班預設保留 2 個彈性名額，專供 0 錄取學生補位使用
       const scheduleText = `逢${weekdayMap[dow]} ${st} - ${et}`;
       const id = Number(
         insertActivity.run(
           title, category, desc, teacherIds[tIdx], loc, scheduleText,
-          dow, st, et, '2026-12-19', '2027-02-06', cap, reqApp, adminId
+          dow, st, et, '2026-12-19', '2027-02-06', cap, reservedSpots, reqApp, adminId
         ).lastInsertRowid
       );
-      activities.push({ id, title, dow, st, et, cap, reqApp, teacherId: teacherIds[tIdx], approvedNow: 0 });
+      activities.push({ id, title, dow, st, et, cap, generalCap: cap - reservedSpots, reservedSpots, reqApp, teacherId: teacherIds[tIdx], approvedNow: 0 });
     }
 
     const satActivities = activities.filter((a) => a.dow === 6);
@@ -247,14 +248,13 @@ function seed700SchoolSimulation() {
 
       chosen.forEach((act, p) => {
         let status;
-        if (isMultiLucky && act.approvedNow < act.cap) {
+        // 一般公開錄取只填到 generalCap（留出最後 2 個零錄取彈性預留位給教務處／老師手動調配）
+        if (isMultiLucky && act.approvedNow < act.generalCap) {
           status = 'approved';
-        } else if (act.approvedNow < act.cap) {
-          // 還有名額時：70% 錄取、20% 待審核、10% 未通過
+        } else if (act.approvedNow < act.generalCap) {
           const r = rng();
           status = !act.reqApp ? 'approved' : r < 0.65 ? 'approved' : r < 0.88 ? 'pending' : 'rejected';
         } else {
-          // 滿額後：65% 候補、20% 待審、15% 未通過
           const r = rng();
           status = r < 0.65 ? 'waitlisted' : r < 0.85 ? 'pending' : 'rejected';
         }

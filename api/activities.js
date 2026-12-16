@@ -93,12 +93,22 @@ function enrichActivity(row, currentUserId) {
     myClashes = findStudentClashesForActivity(db, currentUserId, row);
   }
 
+  const approvedCount = counts.approved_count || 0;
+  const reservedSpots = Math.min(Math.max(0, Number(row.reserved_spots) || 0), Math.max(0, row.capacity - 1));
+  const generalCapacity = Math.max(0, row.capacity - reservedSpots);
+  const generalRemaining = Math.max(0, generalCapacity - approvedCount);
+  const reservedRemaining = Math.max(0, row.capacity - Math.max(approvedCount, generalCapacity));
+
   return {
     ...row,
-    approved_count: counts.approved_count || 0,
+    reserved_spots: reservedSpots,
+    general_capacity: generalCapacity,
+    approved_count: approvedCount,
     pending_count: counts.pending_count || 0,
     waitlisted_count: counts.waitlisted_count || 0,
-    remaining_spots: Math.max(0, row.capacity - (counts.approved_count || 0)),
+    remaining_spots: Math.max(0, row.capacity - approvedCount),
+    general_remaining: generalRemaining,
+    reserved_remaining: reservedRemaining,
     session_count: sessionCount,
     my_registration: myRegistration,
     my_clashes: myClashes,
@@ -112,10 +122,10 @@ async function handleActivityRoutes(req, res, urlObj) {
   if (pathname === '/api/activities/import-template.csv' && req.method === 'GET') {
     const user = requireAuth(req, res, urlObj, ['admin', 'teacher']);
     if (!user) return;
-    const headers = ['課程名稱', '類別', '授課老師', '每週上課日', '開始時間', '結束時間', '上課地點', '開課日期', '結課日期', '名額上限', '是否需審核', '課程簡介'];
+    const headers = ['課程名稱', '類別', '授課老師', '每週上課日', '開始時間', '結束時間', '上課地點', '開課日期', '結課日期', '名額上限', '零錄取預留名額', '是否需審核', '課程簡介'];
     const sampleRows = [
-      ['校園合唱團與聲樂訓練', '藝術美術', '蘇婉清老師', '星期二', '16:00', '17:30', '音樂室 102', '2026-12-22', '2027-01-26', '25', '是', '訓練發聲技巧與多聲部合唱，參加校際音樂節演出。'],
-      ['趣味奧數與邏輯思維班', '學科競賽', '林明遠老師', '星期四', '16:00', '17:15', '教學樓 305', '2026-12-24', '2027-01-28', '18', '否', '透過趣味數學遊戲培養解題思維與邏輯能力。'],
+      ['校園合唱團與聲樂訓練', '藝術美術', '蘇婉清老師', '星期二', '16:00', '17:30', '音樂室 102', '2026-12-22', '2027-01-26', '25', '2', '是', '訓練發聲技巧與多聲部合唱，參加校際音樂節演出。'],
+      ['趣味奧數與邏輯思維班', '學科競賽', '林明遠老師', '星期四', '16:00', '17:15', '教學樓 305', '2026-12-24', '2027-01-28', '18', '2', '否', '透過趣味數學遊戲培養解題思維與邏輯能力。'],
     ];
     const csv = [headers, ...sampleRows].map((r) => r.map(escapeCsvCell).join(',')).join('\r\n');
     return sendCsv(res, '活動課程匯入範本.csv', csv);
@@ -149,6 +159,7 @@ async function handleActivityRoutes(req, res, urlObj) {
       start_date: ['開課日期', '開始日期', 'start_date'],
       end_date: ['結課日期', '結束日期', 'end_date'],
       capacity: ['名額上限', '名額', '人數上限', 'capacity'],
+      reserved_spots: ['零錄取預留名額', '彈性預留名額', '預留名額', 'reserved_spots'],
       require_approval: ['是否需審核', '需審核', '審核', 'require_approval'],
       description: ['課程簡介', '簡介', '說明', '備註', 'description'],
     };
@@ -169,8 +180,8 @@ async function handleActivityRoutes(req, res, urlObj) {
       INSERT INTO activities (
         title, category, description, teacher_id, location, schedule_text,
         day_of_week, start_time, end_time,
-        start_date, end_date, capacity, require_approval, status, created_by
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?)
+        start_date, end_date, capacity, reserved_spots, require_approval, status, created_by
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?)
     `);
     const insertSession = db.prepare(`
       INSERT INTO class_sessions (activity_id, session_no, session_date, topic)
@@ -198,6 +209,8 @@ async function handleActivityRoutes(req, res, urlObj) {
       const end_date = getVal('end_date');
       const capRaw = getVal('capacity');
       const capacity = capRaw ? Math.max(1, Number(capRaw) || 20) : 20;
+      const resRaw = getVal('reserved_spots');
+      const reserved_spots = resRaw !== '' ? Math.min(Math.max(0, Number(resRaw) || 0), Math.max(0, capacity - 1)) : 0;
       const require_approval = parseApprovalCell(getVal('require_approval'));
 
       let day_of_week = parseWeekdayCell(getVal('day_of_week'));
@@ -233,7 +246,7 @@ async function handleActivityRoutes(req, res, urlObj) {
       const resInsert = insertAct.run(
         title, category, description, teacher_id, location, schedule_text,
         day_of_week, start_time, end_time,
-        start_date, end_date, capacity, require_approval, user.id
+        start_date, end_date, capacity, reserved_spots, require_approval, user.id
       );
       const newId = Number(resInsert.lastInsertRowid);
       if (start_date) {
@@ -308,6 +321,7 @@ async function handleActivityRoutes(req, res, urlObj) {
     const start_date = (body.start_date || '').trim();
     const end_date = (body.end_date || '').trim();
     const capacity = Math.max(1, Number(body.capacity) || 20);
+    const reserved_spots = Math.min(Math.max(0, Number(body.reserved_spots) || 0), Math.max(0, capacity - 1));
     const require_approval = body.require_approval ? 1 : 0;
 
     if (!title) {
@@ -321,12 +335,12 @@ async function handleActivityRoutes(req, res, urlObj) {
       INSERT INTO activities (
         title, category, description, teacher_id, location, schedule_text,
         day_of_week, start_time, end_time,
-        start_date, end_date, capacity, require_approval, status, created_by
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?)
+        start_date, end_date, capacity, reserved_spots, require_approval, status, created_by
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?)
     `).run(
       title, category, description, teacher_id, location, schedule_text,
       day_of_week, start_time, end_time,
-      start_date, end_date, capacity, require_approval, user.id
+      start_date, end_date, capacity, reserved_spots, require_approval, user.id
     );
 
     const newId = Number(result.lastInsertRowid);
@@ -369,6 +383,8 @@ async function handleActivityRoutes(req, res, urlObj) {
     const start_date = (body.start_date ?? existing.start_date).trim();
     const end_date = (body.end_date ?? existing.end_date).trim();
     const capacity = body.capacity !== undefined ? Math.max(1, Number(body.capacity)) : existing.capacity;
+    const rawReserved = body.reserved_spots !== undefined ? Number(body.reserved_spots) : (existing.reserved_spots || 0);
+    const reserved_spots = Math.min(Math.max(0, rawReserved || 0), Math.max(0, capacity - 1));
     const require_approval = body.require_approval !== undefined ? (body.require_approval ? 1 : 0) : existing.require_approval;
     const status = ['open', 'closed', 'completed'].includes(body.status) ? body.status : existing.status;
 
@@ -380,13 +396,13 @@ async function handleActivityRoutes(req, res, urlObj) {
       UPDATE activities
       SET title = ?, category = ?, description = ?, teacher_id = ?, location = ?,
           schedule_text = ?, day_of_week = ?, start_time = ?, end_time = ?,
-          start_date = ?, end_date = ?, capacity = ?,
+          start_date = ?, end_date = ?, capacity = ?, reserved_spots = ?,
           require_approval = ?, status = ?
       WHERE id = ?
     `).run(
       title, category, description, teacher_id, location,
       schedule_text, day_of_week, start_time, end_time,
-      start_date, end_date, capacity, require_approval, status, id
+      start_date, end_date, capacity, reserved_spots, require_approval, status, id
     );
 
     const updated = db.prepare(`

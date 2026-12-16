@@ -54,6 +54,7 @@ function initSchema() {
       start_date TEXT DEFAULT '',
       end_date TEXT DEFAULT '',
       capacity INTEGER NOT NULL DEFAULT 20,
+      reserved_spots INTEGER NOT NULL DEFAULT 0,
       require_approval INTEGER NOT NULL DEFAULT 1,
       status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open', 'closed', 'completed')),
       created_by INTEGER,
@@ -144,6 +145,9 @@ function initSchema() {
   }
   if (!cols.includes('end_time')) {
     db.exec("ALTER TABLE activities ADD COLUMN end_time TEXT DEFAULT '';");
+  }
+  if (!cols.includes('reserved_spots')) {
+    db.exec('ALTER TABLE activities ADD COLUMN reserved_spots INTEGER NOT NULL DEFAULT 0;');
   }
   const regCols = db.prepare('PRAGMA table_info(registrations)').all().map((c) => c.name);
   if (!regCols.includes('priority_rank')) {

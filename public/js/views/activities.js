@@ -65,7 +65,8 @@ export async function renderActivitiesView(container, ctx) {
 
     listEl.innerHTML = activities.map((act) => {
       const pct = Math.min(100, Math.round((act.approved_count / act.capacity) * 100));
-      const isFull = act.approved_count >= act.capacity;
+      const isPublicFull = act.approved_count >= (act.general_capacity ?? act.capacity);
+      const isTotalFull = act.approved_count >= act.capacity;
       const statusText = act.status === 'open' ? '報名中' : act.status === 'closed' ? '已截止' : '已結課';
       const myReg = act.my_registration;
       const myClashes = act.my_clashes || [];
@@ -78,8 +79,8 @@ export async function renderActivitiesView(container, ctx) {
           actionHtml = `<button class="btn btn-secondary btn-sm" disabled>暫未開放</button>`;
         } else {
           actionHtml = `
-            <button class="btn ${myClashes.length ? 'btn-danger' : isFull ? 'btn-warning' : 'btn-primary'} btn-sm" data-register-id="${act.id}">
-              ${myClashes.length ? '⚠ 撞堂 · 查看／報名' : isFull ? '名額已滿 · 加入候補' : '立即報名'}
+            <button class="btn ${myClashes.length ? 'btn-danger' : isPublicFull ? 'btn-warning' : 'btn-primary'} btn-sm" data-register-id="${act.id}">
+              ${myClashes.length ? '⚠ 撞堂 · 查看／報名' : isPublicFull ? '公開名額已滿 · 加入候補' : '立即報名'}
             </button>
           `;
         }
@@ -122,20 +123,27 @@ export async function renderActivitiesView(container, ctx) {
 
           <div class="capacity-bar-wrap">
             <div class="capacity-label">
-              <span>已錄取 <strong>${act.approved_count}</strong> / ${act.capacity} 人</span>
+              <span>
+                已錄取 <strong>${act.approved_count}</strong> / ${act.capacity} 人
+                ${act.reserved_spots > 0 ? `<span style="color:var(--purple); font-weight:600;">（含 ${act.reserved_spots} 個零錄取彈性位）</span>` : ''}
+              </span>
               <span>
                 ${act.pending_count ? `待審 ${act.pending_count}` : ''}
                 ${act.waitlisted_count ? ` · 候補 ${act.waitlisted_count}` : ''}
               </span>
             </div>
             <div class="progress-track">
-              <div class="progress-fill ${isFull ? 'full' : ''}" style="width:${pct}%"></div>
+              <div class="progress-fill ${isPublicFull ? 'full' : ''}" style="width:${pct}%"></div>
             </div>
           </div>
 
           <div class="activity-actions">
             <span style="font-size:12px; color:var(--text-muted);">
-              ${isFull ? '名額已滿（支援候補自動遞補）' : `尚餘 ${act.remaining_spots} 個名額`}
+              ${isTotalFull
+                ? '總名額已滿（支援候補自動遞補）'
+                : isPublicFull && act.reserved_remaining > 0
+                ? `公開名額已滿 · 尚留 ${act.reserved_remaining} 個零錄取專屬彈性位`
+                : `尚餘 ${act.general_remaining ?? act.remaining_spots} 個公開名額${act.reserved_remaining > 0 ? `（另留 ${act.reserved_remaining} 彈性位）` : ''}`}
             </span>
             ${actionHtml}
           </div>
@@ -273,15 +281,19 @@ export async function renderActivitiesView(container, ctx) {
         </div>
         <div class="form-row">
           <div class="form-group">
-            <label>課程類別</label>
-            <select class="select" name="category">
-              ${CATEGORIES.map((c) => `<option value="${c}" ${editing?.category === c ? 'selected' : ''}>${c}</option>`).join('')}
-            </select>
-          </div>
-          <div class="form-group">
-            <label>名額上限 *</label>
+            <label>總名額上限 *</label>
             <input class="input" type="number" min="1" max="200" name="capacity" value="${editing?.capacity ?? 20}" required />
           </div>
+          <div class="form-group">
+            <label>零錄取彈性預留名額（建議 2 位）</label>
+            <input class="input" type="number" min="0" max="50" name="reserved_spots" value="${editing?.reserved_spots ?? 2}" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label>課程類別</label>
+          <select class="select" name="category">
+            ${CATEGORIES.map((c) => `<option value="${c}" ${editing?.category === c ? 'selected' : ''}>${c}</option>`).join('')}
+          </select>
         </div>
         ${user.role === 'admin' ? `
           <div class="form-group">
@@ -355,6 +367,7 @@ export async function renderActivitiesView(container, ctx) {
           title: fd.get('title'),
           category: fd.get('category'),
           capacity: Number(fd.get('capacity')),
+          reserved_spots: Number(fd.get('reserved_spots')) || 0,
           teacher_id: fd.get('teacher_id') ? Number(fd.get('teacher_id')) : undefined,
           day_of_week: Number(fd.get('day_of_week')),
           start_time: fd.get('start_time'),

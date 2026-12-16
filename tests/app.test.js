@@ -329,3 +329,55 @@ test('8. 學生報讀總覽與公平分配監察（零錄取警示＋星期六�
   assert.equal(satRes.json.students[0].student_name, '趙梓軒');
   assert.equal(satRes.json.students[0].applications.length, 2);
 });
+
+test('9. 課程彈性預留名額（保留 2 位專供 0 錄取學生使用）', async () => {
+  const admin = await loginAs('admin');
+  const stuLi = await loginAs('student_li');     // 李思涵已有錄取課程（非 0 錄取）
+  const stuZhao = await loginAs('student_zhao'); // 趙梓軒目前 0 錄取
+
+  // 建立一門總名額 3 人、預留 2 個零錄取彈性位（即公開名額 1 人）的星期六課程
+  const actRes = await callApi('POST', '/api/activities', {
+    title: '週六彈性預留測試班',
+    category: '社團拓展',
+    teacher_id: admin.user.id,
+    day_of_week: 6,
+    start_time: '14:00',
+    end_time: '15:30',
+    capacity: 3,
+    reserved_spots: 2,
+    require_approval: false,
+  }, admin.token);
+  assert.equal(actRes.statusCode, 201);
+  assert.equal(actRes.json.activity.general_capacity, 1);
+  assert.equal(actRes.json.activity.reserved_remaining, 2);
+  const actId = actRes.json.activity.id;
+
+  // 王子豪先報名 -> 佔用唯一 1 個公開名額（免審核自動錄取）
+  const stuWang = await loginAs('student_wang');
+  const reg1 = await callApi('POST', '/api/registrations', { activity_id: actId }, stuWang.token);
+  assert.equal(reg1.statusCode, 201);
+  assert.equal(reg1.json.status, 'approved');
+
+  // 此時公開名額已滿、剩餘 2 個零錄取彈性位；李思涵與趙梓軒報名皆自動進入候補
+  const regLi = await callApi('POST', '/api/registrations', { activity_id: actId }, stuLi.token);
+  assert.equal(regLi.statusCode, 201);
+  assert.equal(regLi.json.status, 'waitlisted');
+
+  const regZhao = await callApi('POST', '/api/registrations', { activity_id: actId }, stuZhao.token);
+  assert.equal(regZhao.statusCode, 201);
+  assert.equal(regZhao.json.status, 'waitlisted');
+
+  // 教務嘗試通過已有錄取的李思涵 -> 應觸發 409 RESERVED_SPOT_ONLY 保護攔截
+  const blockLi = await callApi('POST', `/api/registrations/${regLi.json.registration.id}/review`, {
+    action: 'approve',
+  }, admin.token);
+  assert.equal(blockLi.statusCode, 409);
+  assert.equal(blockLi.json.code, 'RESERVED_SPOT_ONLY');
+
+  // 教務通過 0 錄取的趙梓軒 -> 直接成功動用彈性預留名額錄取！
+  const okZhao = await callApi('POST', `/api/registrations/${regZhao.json.registration.id}/review`, {
+    action: 'approve',
+  }, admin.token);
+  assert.equal(okZhao.statusCode, 200);
+  assert.equal(okZhao.json.usedReservedSpot, true);
+});
