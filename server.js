@@ -1,7 +1,7 @@
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
-const { handleApiRequest, ensureSeeded } = require('./lib/router');
+const { handleApiRequest } = require('./lib/router');
 const { sendJson } = require('./lib/routes/helpers');
 
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -53,13 +53,6 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-ensureSeeded()
-  .then(() => {
-    server.listen(PORT, HOST, () => {
-      console.log(`學校活動課程報名與跟進系統已啟動: http://localhost:${PORT} (監聽 ${HOST}:${PORT})`);
-    });
-  })
-  .catch((err) => {
-    console.error('[Startup Error]', err);
-    process.exit(1);
-  });
+server.listen(PORT, HOST, () => {
+  console.log(`學校活動課程報名與跟進系統已啟動: http://localhost:${PORT} (監聽 ${HOST}:${PORT})`);
+});

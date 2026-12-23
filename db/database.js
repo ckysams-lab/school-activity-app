@@ -7,6 +7,8 @@ const isPostgres = Boolean(DATABASE_URL);
 
 const DATA_DIR = process.env.DATA_DIR
   ? path.resolve(process.env.DATA_DIR)
+  : process.env.VERCEL
+  ? path.join('/tmp', 'school-activity-data')
   : path.join(__dirname, '..', 'data');
 const DB_PATH = path.join(DATA_DIR, 'school_activities.db');
 
