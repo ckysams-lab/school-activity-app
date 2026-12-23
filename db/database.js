@@ -1,27 +1,185 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { DatabaseSync } = require('node:sqlite');
+
+const DATABASE_URL = process.env.DATABASE_URL || process.env.POSTGRES_URL || '';
+const isPostgres = Boolean(DATABASE_URL);
 
 const DATA_DIR = process.env.DATA_DIR
   ? path.resolve(process.env.DATA_DIR)
   : path.join(__dirname, '..', 'data');
 const DB_PATH = path.join(DATA_DIR, 'school_activities.db');
 
-if (!fs.existsSync(DATA_DIR)) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-}
-
-const db = new DatabaseSync(DB_PATH);
-db.exec('PRAGMA foreign_keys = ON;');
-db.exec('PRAGMA journal_mode = WAL;');
+let _pgSql = null;
+let _sqliteDb = null;
+let _initPromise = null;
 
 function hashPassword(password) {
   return crypto.createHash('sha256').update(`school-hub-salt:${password}`).digest('hex');
 }
 
-function initSchema() {
-  db.exec(`
+function nowTimestamp() {
+  const d = new Date();
+  // 格式化為本地/香港時間 (UTC+8) YYYY-MM-DD HH:mm:ss
+  const utcMs = d.getTime() + d.getTimezoneOffset() * 60000;
+  const hk = new Date(utcMs + 8 * 3600000);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${hk.getFullYear()}-${pad(hk.getMonth() + 1)}-${pad(hk.getDate())} ${pad(hk.getHours())}:${pad(hk.getMinutes())}:${pad(hk.getSeconds())}`;
+}
+
+function getPgClient() {
+  if (!_pgSql) {
+    const { neon } = require('@neondatabase/serverless');
+    _pgSql = neon(DATABASE_URL);
+  }
+  return _pgSql;
+}
+
+function getSqliteClient() {
+  if (!_sqliteDb) {
+    const { DatabaseSync } = require('node:sqlite');
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+    _sqliteDb = new DatabaseSync(DB_PATH);
+    _sqliteDb.exec('PRAGMA foreign_keys = ON;');
+    _sqliteDb.exec('PRAGMA journal_mode = WAL;');
+  }
+  return _sqliteDb;
+}
+
+// 將 SQLite 的 ? 佔位符安全轉換為 Postgres 的 $1, $2, ...（忽略單引號字串內的 ?）
+function toPgPlaceholders(sql) {
+  let idx = 0;
+  let inSingleQuote = false;
+  let out = '';
+  for (let i = 0; i < sql.length; i++) {
+    const ch = sql[i];
+    if (ch === "'") {
+      out += ch;
+      if (inSingleQuote && sql[i + 1] === "'") {
+        out += sql[i + 1];
+        i++;
+      } else {
+        inSingleQuote = !inSingleQuote;
+      }
+    } else if (ch === '?' && !inSingleQuote) {
+      idx++;
+      out += `$${idx}`;
+    } else {
+      out += ch;
+    }
+  }
+  return out;
+}
+
+async function initSchemaPostgres() {
+  const sql = getPgClient();
+  const statements = [
+    `CREATE TABLE IF NOT EXISTS users (
+      id SERIAL PRIMARY KEY,
+      username TEXT NOT NULL UNIQUE,
+      password_hash TEXT NOT NULL,
+      name TEXT NOT NULL,
+      role TEXT NOT NULL CHECK(role IN ('admin', 'teacher', 'student')),
+      grade_class TEXT DEFAULT '',
+      phone TEXT DEFAULT '',
+      created_at TEXT DEFAULT TO_CHAR(NOW() AT TIME ZONE 'Asia/Hong_Kong', 'YYYY-MM-DD HH24:MI:SS')
+    )`,
+    `CREATE TABLE IF NOT EXISTS auth_sessions (
+      token TEXT PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at TEXT DEFAULT TO_CHAR(NOW() AT TIME ZONE 'Asia/Hong_Kong', 'YYYY-MM-DD HH24:MI:SS')
+    )`,
+    `CREATE TABLE IF NOT EXISTS activities (
+      id SERIAL PRIMARY KEY,
+      title TEXT NOT NULL,
+      category TEXT NOT NULL,
+      description TEXT DEFAULT '',
+      teacher_id INTEGER NOT NULL REFERENCES users(id),
+      location TEXT DEFAULT '',
+      schedule_text TEXT DEFAULT '',
+      day_of_week INTEGER,
+      start_time TEXT DEFAULT '',
+      end_time TEXT DEFAULT '',
+      start_date TEXT DEFAULT '',
+      end_date TEXT DEFAULT '',
+      capacity INTEGER NOT NULL DEFAULT 20,
+      reserved_spots INTEGER NOT NULL DEFAULT 0,
+      require_approval INTEGER NOT NULL DEFAULT 1,
+      status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open', 'closed', 'completed')),
+      created_by INTEGER REFERENCES users(id),
+      created_at TEXT DEFAULT TO_CHAR(NOW() AT TIME ZONE 'Asia/Hong_Kong', 'YYYY-MM-DD HH24:MI:SS')
+    )`,
+    `CREATE TABLE IF NOT EXISTS registrations (
+      id SERIAL PRIMARY KEY,
+      activity_id INTEGER NOT NULL REFERENCES activities(id) ON DELETE CASCADE,
+      student_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      student_name TEXT NOT NULL,
+      grade_class TEXT DEFAULT '',
+      parent_contact TEXT DEFAULT '',
+      note TEXT DEFAULT '',
+      priority_rank INTEGER NOT NULL DEFAULT 1,
+      status TEXT NOT NULL CHECK(status IN ('pending', 'approved', 'waitlisted', 'rejected', 'cancelled')),
+      review_comment TEXT DEFAULT '',
+      reviewed_by INTEGER REFERENCES users(id),
+      reviewed_at TEXT,
+      created_at TEXT DEFAULT TO_CHAR(NOW() AT TIME ZONE 'Asia/Hong_Kong', 'YYYY-MM-DD HH24:MI:SS')
+    )`,
+    `CREATE TABLE IF NOT EXISTS class_sessions (
+      id SERIAL PRIMARY KEY,
+      activity_id INTEGER NOT NULL REFERENCES activities(id) ON DELETE CASCADE,
+      session_no INTEGER NOT NULL,
+      session_date TEXT NOT NULL,
+      topic TEXT DEFAULT '',
+      created_at TEXT DEFAULT TO_CHAR(NOW() AT TIME ZONE 'Asia/Hong_Kong', 'YYYY-MM-DD HH24:MI:SS')
+    )`,
+    `CREATE TABLE IF NOT EXISTS attendance_records (
+      id SERIAL PRIMARY KEY,
+      session_id INTEGER NOT NULL REFERENCES class_sessions(id) ON DELETE CASCADE,
+      activity_id INTEGER NOT NULL REFERENCES activities(id) ON DELETE CASCADE,
+      student_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      status TEXT NOT NULL CHECK(status IN ('present', 'late', 'leave', 'absent')),
+      leave_reason TEXT DEFAULT '',
+      marked_by INTEGER REFERENCES users(id),
+      updated_at TEXT DEFAULT TO_CHAR(NOW() AT TIME ZONE 'Asia/Hong_Kong', 'YYYY-MM-DD HH24:MI:SS'),
+      UNIQUE(session_id, student_id)
+    )`,
+    `CREATE TABLE IF NOT EXISTS followups (
+      id SERIAL PRIMARY KEY,
+      activity_id INTEGER NOT NULL REFERENCES activities(id) ON DELETE CASCADE,
+      student_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      author_id INTEGER NOT NULL REFERENCES users(id),
+      followup_type TEXT NOT NULL CHECK(followup_type IN ('progress', 'homework', 'parent_contact', 'reminder')),
+      title TEXT NOT NULL,
+      content TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open', 'done')),
+      due_date TEXT DEFAULT '',
+      created_at TEXT DEFAULT TO_CHAR(NOW() AT TIME ZONE 'Asia/Hong_Kong', 'YYYY-MM-DD HH24:MI:SS')
+    )`,
+    `CREATE TABLE IF NOT EXISTS notifications (
+      id SERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      title TEXT NOT NULL,
+      content TEXT NOT NULL,
+      is_read INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT DEFAULT TO_CHAR(NOW() AT TIME ZONE 'Asia/Hong_Kong', 'YYYY-MM-DD HH24:MI:SS')
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_reg_activity_status ON registrations(activity_id, status)`,
+    `CREATE INDEX IF NOT EXISTS idx_reg_student_status ON registrations(student_id, status)`,
+    `CREATE INDEX IF NOT EXISTS idx_att_activity_student ON attendance_records(activity_id, student_id)`,
+    `CREATE INDEX IF NOT EXISTS idx_att_session ON attendance_records(session_id)`,
+    `CREATE INDEX IF NOT EXISTS idx_notif_user_read ON notifications(user_id, is_read)`,
+  ];
+
+  for (const stmt of statements) {
+    await sql.query(stmt);
+  }
+}
+
+function initSchemaSqlite() {
+  const sdb = getSqliteClient();
+  sdb.exec(`
     CREATE TABLE IF NOT EXISTS users (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       username TEXT NOT NULL UNIQUE,
@@ -135,27 +293,16 @@ function initSchema() {
     );
   `);
 
-  // Safe migration for existing databases missing structured schedule columns
-  const cols = db.prepare('PRAGMA table_info(activities)').all().map((c) => c.name);
-  if (!cols.includes('day_of_week')) {
-    db.exec('ALTER TABLE activities ADD COLUMN day_of_week INTEGER;');
-  }
-  if (!cols.includes('start_time')) {
-    db.exec("ALTER TABLE activities ADD COLUMN start_time TEXT DEFAULT '';");
-  }
-  if (!cols.includes('end_time')) {
-    db.exec("ALTER TABLE activities ADD COLUMN end_time TEXT DEFAULT '';");
-  }
-  if (!cols.includes('reserved_spots')) {
-    db.exec('ALTER TABLE activities ADD COLUMN reserved_spots INTEGER NOT NULL DEFAULT 0;');
-  }
-  const regCols = db.prepare('PRAGMA table_info(registrations)').all().map((c) => c.name);
-  if (!regCols.includes('priority_rank')) {
-    db.exec('ALTER TABLE registrations ADD COLUMN priority_rank INTEGER NOT NULL DEFAULT 1;');
-  }
+  const cols = sdb.prepare('PRAGMA table_info(activities)').all().map((c) => c.name);
+  if (!cols.includes('day_of_week')) sdb.exec('ALTER TABLE activities ADD COLUMN day_of_week INTEGER;');
+  if (!cols.includes('start_time')) sdb.exec("ALTER TABLE activities ADD COLUMN start_time TEXT DEFAULT '';");
+  if (!cols.includes('end_time')) sdb.exec("ALTER TABLE activities ADD COLUMN end_time TEXT DEFAULT '';");
+  if (!cols.includes('reserved_spots')) sdb.exec('ALTER TABLE activities ADD COLUMN reserved_spots INTEGER NOT NULL DEFAULT 0;');
 
-  // Indexes for fast queries with 700+ students & thousands of registrations
-  db.exec(`
+  const regCols = sdb.prepare('PRAGMA table_info(registrations)').all().map((c) => c.name);
+  if (!regCols.includes('priority_rank')) sdb.exec('ALTER TABLE registrations ADD COLUMN priority_rank INTEGER NOT NULL DEFAULT 1;');
+
+  sdb.exec(`
     CREATE INDEX IF NOT EXISTS idx_reg_activity_status ON registrations(activity_id, status);
     CREATE INDEX IF NOT EXISTS idx_reg_student_status ON registrations(student_id, status);
     CREATE INDEX IF NOT EXISTS idx_att_activity_student ON attendance_records(activity_id, student_id);
@@ -164,19 +311,159 @@ function initSchema() {
   `);
 }
 
-function createNotification(userId, title, content) {
-  const stmt = db.prepare(
-    'INSERT INTO notifications (user_id, title, content) VALUES (?, ?, ?)'
-  );
-  stmt.run(userId, title, content);
+async function initSchema() {
+  if (isPostgres) {
+    await initSchemaPostgres();
+  } else {
+    initSchemaSqlite();
+  }
 }
 
-initSchema();
+async function ensureDbReady() {
+  if (!_initPromise) {
+    _initPromise = initSchema().catch((err) => {
+      _initPromise = null;
+      throw err;
+    });
+  }
+  await _initPromise;
+}
+
+const db = {
+  isPostgres,
+  now: nowTimestamp,
+
+  async get(sqlText, params = []) {
+    await ensureDbReady();
+    if (isPostgres) {
+      const sql = getPgClient();
+      const rows = await sql.query(toPgPlaceholders(sqlText), params);
+      return rows[0];
+    }
+    return getSqliteClient().prepare(sqlText).get(...params);
+  },
+
+  async all(sqlText, params = []) {
+    await ensureDbReady();
+    if (isPostgres) {
+      const sql = getPgClient();
+      return await sql.query(toPgPlaceholders(sqlText), params);
+    }
+    return getSqliteClient().prepare(sqlText).all(...params);
+  },
+
+  async run(sqlText, params = []) {
+    await ensureDbReady();
+    if (isPostgres) {
+      const sql = getPgClient();
+      let pgSql = toPgPlaceholders(sqlText).trim();
+      const isInsert = /^INSERT\s+INTO\s+/i.test(pgSql);
+      const isAuthSessions = /^INSERT\s+INTO\s+auth_sessions\b/i.test(pgSql);
+      const hasReturning = /\bRETURNING\b/i.test(pgSql);
+      if (isInsert && !isAuthSessions && !hasReturning) {
+        pgSql = `${pgSql.replace(/;$/, '')} RETURNING id`;
+      }
+      const rows = await sql.query(pgSql, params);
+      const lastId = rows && rows[0] && rows[0].id !== undefined ? Number(rows[0].id) : 0;
+      return { lastInsertRowid: lastId, changes: rows ? rows.length : 0 };
+    }
+    const info = getSqliteClient().prepare(sqlText).run(...params);
+    return {
+      lastInsertRowid: Number(info.lastInsertRowid || 0),
+      changes: Number(info.changes || 0),
+    };
+  },
+
+  async batchInsert(table, columns, rows, { returningId = false, chunkSize = 100 } = {}) {
+    await ensureDbReady();
+    if (!rows.length) return [];
+    const ids = [];
+
+    if (isPostgres) {
+      const sql = getPgClient();
+      const colList = columns.join(', ');
+      for (let i = 0; i < rows.length; i += chunkSize) {
+        const chunk = rows.slice(i, i + chunkSize);
+        const params = [];
+        const valueGroups = chunk.map((row) => {
+          const placeholders = row.map((val) => {
+            params.push(val);
+            return `$${params.length}`;
+          });
+          return `(${placeholders.join(', ')})`;
+        });
+        const query = `INSERT INTO ${table} (${colList}) VALUES ${valueGroups.join(', ')}${returningId ? ' RETURNING id' : ''}`;
+        const resRows = await sql.query(query, params);
+        if (returningId) {
+          for (const r of resRows) ids.push(Number(r.id));
+        }
+      }
+      return ids;
+    }
+
+    const sdb = getSqliteClient();
+    const placeholders = columns.map(() => '?').join(', ');
+    const stmt = sdb.prepare(`INSERT INTO ${table} (${columns.join(', ')}) VALUES (${placeholders})`);
+    sdb.exec('BEGIN TRANSACTION;');
+    try {
+      for (const row of rows) {
+        const info = stmt.run(...row);
+        if (returningId) ids.push(Number(info.lastInsertRowid));
+      }
+      sdb.exec('COMMIT;');
+    } catch (err) {
+      sdb.exec('ROLLBACK;');
+      throw err;
+    }
+    return ids;
+  },
+
+  async clearAllTables() {
+    await ensureDbReady();
+    if (isPostgres) {
+      const sql = getPgClient();
+      await sql.query(`
+        TRUNCATE TABLE
+          notifications,
+          followups,
+          attendance_records,
+          class_sessions,
+          registrations,
+          activities,
+          auth_sessions,
+          users
+        RESTART IDENTITY CASCADE
+      `);
+      return;
+    }
+    getSqliteClient().exec(`
+      DELETE FROM notifications;
+      DELETE FROM followups;
+      DELETE FROM attendance_records;
+      DELETE FROM class_sessions;
+      DELETE FROM registrations;
+      DELETE FROM activities;
+      DELETE FROM auth_sessions;
+      DELETE FROM users;
+      DELETE FROM sqlite_sequence;
+    `);
+  },
+};
+
+async function createNotification(userId, title, content) {
+  await db.run(
+    'INSERT INTO notifications (user_id, title, content) VALUES (?, ?, ?)',
+    [userId, title, content]
+  );
+}
 
 module.exports = {
   db,
   DB_PATH,
+  isPostgres,
   hashPassword,
+  nowTimestamp,
   initSchema,
+  ensureDbReady,
   createNotification,
 };

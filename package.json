@@ -1,13 +1,16 @@
 {
   "name": "school-activity-app",
-  "version": "1.0.0",
-  "description": "學校活動課程報名與後續跟進管理系統（全端 Web 應用）",
+  "version": "1.1.0",
+  "description": "學校活動課程報名與後續跟進管理系統（支援 Vercel + Neon Postgres 與本地 SQLite）",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
     "seed": "node db/seed.js",
     "seed:700": "node db/seed-700.js",
     "test": "node --test tests/app.test.js"
+  },
+  "dependencies": {
+    "@neondatabase/serverless": "^1.0.2"
   },
   "engines": {
     "node": ">=22.5.0"

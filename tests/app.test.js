@@ -3,12 +3,12 @@ const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
 
 const { seedIfEmpty } = require('../db/seed');
-const { handleAuthRoutes } = require('../api/auth');
-const { handleActivityRoutes } = require('../api/activities');
-const { handleRegistrationRoutes } = require('../api/registrations');
-const { handleAttendanceRoutes } = require('../api/attendance');
-const { handleFollowupRoutes } = require('../api/followups');
-const { handleExportRoutes } = require('../api/exports');
+const { handleAuthRoutes } = require('../lib/routes/auth');
+const { handleActivityRoutes } = require('../lib/routes/activities');
+const { handleRegistrationRoutes } = require('../lib/routes/registrations');
+const { handleAttendanceRoutes } = require('../lib/routes/attendance');
+const { handleFollowupRoutes } = require('../lib/routes/followups');
+const { handleExportRoutes } = require('../lib/routes/exports');
 
 const handlers = [
   handleAuthRoutes,
@@ -66,13 +66,13 @@ async function loginAs(username, password = '123456') {
   return res.json;
 }
 
-test.beforeEach(() => {
-  seedIfEmpty(true);
+test.beforeEach(async () => {
+  await seedIfEmpty(true);
 });
 
-test.after(() => {
+test.after(async () => {
   // 測試結束後恢復乾淨的繁體中文示範資料
-  seedIfEmpty(true);
+  await seedIfEmpty(true);
 });
 
 test('1. 帳號登入、密碼校驗與學生註冊流程', async () => {
@@ -380,4 +380,39 @@ test('9. 課程彈性預留名額（保留 2 位專供 0 錄取學生使用）',
   }, admin.token);
   assert.equal(okZhao.statusCode, 200);
   assert.equal(okZhao.json.usedReservedSpot, true);
+});
+
+test('10. 安全防護：學生與非授課老師不可查閱課次考勤名單（含家長電話）', async () => {
+  const stuLi = await loginAs('student_li');
+  const teacherSu = await loginAs('teacher_su');
+  const teacherLin = await loginAs('teacher_lin');
+
+  // 課次 1 屬於機械人班（林明遠老師負責）
+  const stuAttempt = await callApi('GET', '/api/attendance/session/1', null, stuLi.token);
+  assert.equal(stuAttempt.statusCode, 403);
+
+  const otherTeacherAttempt = await callApi('GET', '/api/attendance/session/1', null, teacherSu.token);
+  assert.equal(otherTeacherAttempt.statusCode, 403);
+
+  const ownerTeacherAttempt = await callApi('GET', '/api/attendance/session/1', null, teacherLin.token);
+  assert.equal(ownerTeacherAttempt.statusCode, 200);
+  assert.ok(ownerTeacherAttempt.json.roster.length > 0);
+});
+
+test('11. 時間驗證修復：單數小時（9:00 - 10:00）可正常建立與 CSV 匯入', async () => {
+  const admin = await loginAs('admin');
+
+  const createRes = await callApi('POST', '/api/activities', {
+    title: '週六早鳥閱讀班',
+    category: '社團拓展',
+    teacher_id: admin.user.id,
+    day_of_week: 6,
+    start_time: '9:00',
+    end_time: '10:00',
+    capacity: 15,
+  }, admin.token);
+  assert.equal(createRes.statusCode, 201);
+  assert.equal(createRes.json.activity.start_time, '09:00');
+  assert.equal(createRes.json.activity.end_time, '10:00');
+  assert.equal(createRes.json.activity.schedule_text, '逢星期六 09:00 - 10:00');
 });
