@@ -11,7 +11,8 @@ export async function renderReportsView(container) {
         <div class="page-subtitle">全局查看各活動課程的錄取率、候補積壓、學生撞堂衝突及出席統計，並支援一鍵匯出 Excel 相容 CSV 報表</div>
       </div>
       <div style="display:flex; gap:10px; flex-wrap:wrap;">
-        <a class="btn btn-primary" href="/api/exports/registrations.csv?token=${token}" download>匯出報名名單 (CSV)</a>
+        <a class="btn btn-primary" href="/api/exports/class-roster.csv?token=${token}" download>按班別匯出錄取總表 (CSV)</a>
+        <a class="btn btn-secondary" href="/api/exports/registrations.csv?token=${token}" download>匯出報名名單 (CSV)</a>
         <a class="btn btn-secondary" href="/api/exports/attendance.csv?token=${token}" download>匯出考勤紀錄 (CSV)</a>
       </div>
     </div>

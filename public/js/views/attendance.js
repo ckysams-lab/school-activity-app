@@ -127,16 +127,20 @@ async function renderStaffAttendance(container, ctx) {
     <div class="page-header">
       <div>
         <h2>簽到與考勤管理</h2>
-        <div class="page-subtitle">按課次一鍵點名簽到、紀錄遲到／請假／缺席，即時統計每位學生出席率</div>
+        <div class="page-subtitle">按課次一鍵點名簽到、紀錄遲到／請假／缺席，支援刪除假期課次及一鍵列印 A4 紙本點名紙</div>
       </div>
-      <button class="btn btn-primary" id="btn-add-session">+ 新增課次</button>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <button class="btn btn-secondary" id="btn-print-sheet">🖨️ 列印 A4 點名紙</button>
+        <button class="btn btn-primary" id="btn-add-session">+ 新增課次</button>
+      </div>
     </div>
 
     <div class="toolbar">
       <select class="select" id="att-act-select" style="max-width: 280px;">
         ${activities.map((a) => `<option value="${a.id}">${escapeHtml(a.title)}（已錄 ${a.approved_count} 人）</option>`).join('')}
       </select>
-      <select class="select" id="att-session-select" style="max-width: 300px;"></select>
+      <select class="select" id="att-session-select" style="max-width: 280px;"></select>
+      <button class="btn btn-danger btn-sm" id="btn-delete-session" title="刪除目前選取的課次（例如公眾假期）">刪除本課次</button>
       <button class="btn btn-secondary btn-sm" id="btn-all-present">一鍵全員出席</button>
       <button class="btn btn-success btn-sm" id="btn-save-att">儲存本課考勤</button>
     </div>
@@ -293,6 +297,102 @@ async function renderStaffAttendance(container, ctx) {
   document.getElementById('att-session-select').onchange = (e) => {
     selectedSessionId = Number(e.target.value);
     loadRoster();
+  };
+
+  document.getElementById('btn-delete-session').onclick = async () => {
+    if (!selectedSessionId) {
+      showToast('目前沒有可刪除的課次', 'error');
+      return;
+    }
+    if (!confirm('確定要刪除目前選取的課次嗎？（例如公眾假期／學校假期，該課次點名紀錄會一併移除）')) return;
+    try {
+      await apiRequest(`/api/activities/${selectedActivityId}/sessions/${selectedSessionId}`, { method: 'DELETE' });
+      showToast('課次已刪除', 'success');
+      await loadSessions();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  };
+
+  document.getElementById('btn-print-sheet').onclick = async () => {
+    try {
+      const { activity, sessions, roster, records } = await apiRequest(`/api/attendance/sheet/${selectedActivityId}`);
+      const markMap = new Map();
+      const sym = { present: '✓', late: '遲', leave: '假', absent: '缺' };
+      for (const r of records) {
+        markMap.set(`${r.session_id}:${r.student_id}`, sym[r.status] || '');
+      }
+      const cols = sessions.length ? sessions : Array.from({ length: 8 }, (_, i) => ({ id: -(i + 1), session_no: i + 1, session_date: '' }));
+      const win = window.open('', '_blank');
+      if (!win) {
+        showToast('瀏覽器阻擋了彈出視窗，請允許彈出視窗以列印點名紙', 'error');
+        return;
+      }
+      win.document.write(`<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <title>課堂點名紙 - ${escapeHtml(activity.title)}</title>
+  <style>
+    body { font-family: "Microsoft JhengHei", "PingFang HK", sans-serif; color: #111; margin: 18px; font-size: 12px; }
+    h1 { font-size: 18px; margin: 0 0 6px; text-align: center; }
+    .meta { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; border: 1px solid #333; padding: 8px 12px; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { border: 1px solid #333; padding: 5px 6px; text-align: center; }
+    th { background: #f1f5f9; font-weight: 700; }
+    td.left { text-align: left; }
+    .legend { margin-top: 10px; font-size: 11px; color: #444; display: flex; justify-content: space-between; }
+    @media print {
+      @page { size: A4 landscape; margin: 10mm; }
+      .no-print { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="no-print" style="margin-bottom:10px; text-align:right;">
+    <button onclick="window.print()" style="padding:6px 14px; font-size:13px; cursor:pointer;">🖨️ 立即列印 / 儲存 PDF</button>
+  </div>
+  <h1>學校活動課程點名紙：${escapeHtml(activity.title)}</h1>
+  <div class="meta">
+    <div><strong>類別：</strong>${escapeHtml(activity.category)}</div>
+    <div><strong>負責老師：</strong>${escapeHtml(activity.teacher_name)}</div>
+    <div><strong>上課時間：</strong>${escapeHtml(activity.schedule_text || '-')}</div>
+    <div><strong>上課地點：</strong>${escapeHtml(activity.location || '-')}</div>
+    <div><strong>已錄取人數：</strong>${roster.length} 人</div>
+  </div>
+  <table>
+    <thead>
+      <tr>
+        <th style="width:32px;">序</th>
+        <th style="width:76px;">班別</th>
+        <th style="width:86px;">學生姓名</th>
+        <th style="width:120px;">家長緊急聯絡</th>
+        ${cols.map((s) => `<th>第${s.session_no}課<br/><span style="font-weight:400; font-size:10px;">${escapeHtml((s.session_date || '').slice(5))}</span></th>`).join('')}
+      </tr>
+    </thead>
+    <tbody>
+      ${roster.length ? roster.map((st, idx) => `
+        <tr>
+          <td>${idx + 1}</td>
+          <td>${escapeHtml(st.grade_class || '-')}</td>
+          <td class="left"><strong>${escapeHtml(st.student_name)}</strong></td>
+          <td class="left" style="font-size:11px;">${escapeHtml(st.parent_contact || '-')}</td>
+          ${cols.map((s) => `<td>${escapeHtml(markMap.get(`${s.id}:${st.student_id}`) || '')}</td>`).join('')}
+        </tr>
+      `).join('') : `<tr><td colspan="${4 + cols.length}" style="padding:18px;">此課程暫無已錄取學生</td></tr>`}
+    </tbody>
+  </table>
+  <div class="legend">
+    <div>符號說明：✓ 出席 ／ 遲 遲到 ／ 假 請假 ／ 缺 缺席</div>
+    <div>列印日期：${new Date().toLocaleDateString('zh-HK')}</div>
+  </div>
+</body>
+</html>`);
+      win.document.close();
+      win.focus();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
   };
 
   document.getElementById('btn-all-present').onclick = () => {

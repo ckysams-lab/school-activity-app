@@ -335,6 +335,12 @@ export async function renderActivitiesView(container, ctx) {
             <input class="input" type="date" name="end_date" value="${escapeHtml(editing?.end_date || '2027-01-25')}" />
           </div>
         </div>
+        ${!isEdit ? `
+          <div class="form-group">
+            <label>自動生成全期堂數（每週一堂，之後可於考勤頁刪除假期日）</label>
+            <input class="input" type="number" name="total_sessions" min="1" max="30" value="8" />
+          </div>
+        ` : ''}
         ${isEdit ? `
           <div class="form-group">
             <label>課程狀態</label>
@@ -375,6 +381,7 @@ export async function renderActivitiesView(container, ctx) {
           location: fd.get('location'),
           start_date: fd.get('start_date'),
           end_date: fd.get('end_date'),
+          total_sessions: fd.get('total_sessions') ? Number(fd.get('total_sessions')) : 1,
           status: fd.get('status') || 'open',
           description: fd.get('description'),
           require_approval: e.target.querySelector('[name="require_approval"]').checked,

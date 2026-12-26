@@ -108,13 +108,61 @@ export async function renderRegistrationsView(container, ctx) {
     }
 
     let regLimit = 60;
+    const selectedIds = new Set();
+
+    function updateBatchBar() {
+      const bar = document.getElementById('reg-batch-bar');
+      if (!bar) return;
+      if (selectedIds.size > 0) {
+        bar.style.display = 'flex';
+        document.getElementById('reg-batch-count').textContent = String(selectedIds.size);
+      } else {
+        bar.style.display = 'none';
+      }
+    }
+
+    async function runBatchReview(action) {
+      const ids = Array.from(selectedIds);
+      if (!ids.length) return;
+      const actionLabel = { approve: '批次通過錄取', waitlist: '批次轉為候補', reject: '批次駁回申請' }[action];
+      if (!confirm(`確定要對已勾選的 ${ids.length} 筆報名執行「${actionLabel}」嗎？`)) return;
+      try {
+        const res = await apiRequest('/api/registrations/batch-review', {
+          method: 'POST',
+          body: { ids, action },
+        });
+        if (res.failedCount > 0) {
+          const reasons = (res.failures || []).slice(0, 5).map((f) => `${f.student_name}：${f.error}`).join('；');
+          showToast(`成功處理 ${res.succeededCount} 筆，另有 ${res.failedCount} 筆略過（${reasons}）`, 'warning');
+        } else {
+          showToast(`已成功完成 ${res.succeededCount} 筆${actionLabel}！`, 'success');
+        }
+        await ctx.refreshHeader();
+        renderRegistrationsView(container, ctx);
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    }
 
     function renderRegRows() {
       const shown = registrations.slice(0, regLimit);
       wrap.innerHTML = `
+      ${isStaff ? `
+        <div id="reg-batch-bar" style="display:none; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; background:#eff6ff; border:1px solid #bfdbfe; border-radius:8px; padding:10px 14px; margin-bottom:12px;">
+          <div style="font-size:13.5px; color:#1e3a8a;">
+            已勾選 <strong id="reg-batch-count">0</strong> 筆報名申請
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-success btn-sm" id="btn-batch-approve">✓ 批次通過</button>
+            <button type="button" class="btn btn-warning btn-sm" id="btn-batch-waitlist">轉為候補</button>
+            <button type="button" class="btn btn-danger btn-sm" id="btn-batch-reject">批次駁回</button>
+          </div>
+        </div>
+      ` : ''}
       <table>
         <thead>
           <tr>
+            ${isStaff ? '<th style="width:36px;"><input type="checkbox" id="reg-select-all" title="全選本頁" /></th>' : ''}
             <th>活動課程與時段</th>
             ${isStaff ? '<th>學生資料</th><th>家長聯絡</th>' : '<th>授課老師</th>'}
             <th>報名狀態與撞堂</th>
@@ -144,6 +192,11 @@ export async function renderRegistrationsView(container, ctx) {
 
             return `
               <tr>
+                ${isStaff ? `
+                  <td>
+                    <input type="checkbox" class="reg-row-check" data-reg-id="${r.id}" ${selectedIds.has(r.id) ? 'checked' : ''} />
+                  </td>
+                ` : ''}
                 <td>
                   <strong>${escapeHtml(r.activity_title)}</strong>
                   <div style="font-size:12px; color:var(--text-muted);">${escapeHtml(r.schedule_text)} · ${escapeHtml(r.location)}</div>
@@ -195,6 +248,33 @@ export async function renderRegistrationsView(container, ctx) {
         </div>
       ` : ''}
     `;
+
+      if (isStaff) {
+        const selectAll = document.getElementById('reg-select-all');
+        if (selectAll) {
+          selectAll.onchange = () => {
+            wrap.querySelectorAll('.reg-row-check').forEach((cb) => {
+              cb.checked = selectAll.checked;
+              const id = Number(cb.dataset.regId);
+              if (selectAll.checked) selectedIds.add(id);
+              else selectedIds.delete(id);
+            });
+            updateBatchBar();
+          };
+        }
+        wrap.querySelectorAll('.reg-row-check').forEach((cb) => {
+          cb.onchange = () => {
+            const id = Number(cb.dataset.regId);
+            if (cb.checked) selectedIds.add(id);
+            else selectedIds.delete(id);
+            updateBatchBar();
+          };
+        });
+        document.getElementById('btn-batch-approve').onclick = () => runBatchReview('approve');
+        document.getElementById('btn-batch-waitlist').onclick = () => runBatchReview('waitlist');
+        document.getElementById('btn-batch-reject').onclick = () => runBatchReview('reject');
+        updateBatchBar();
+      }
 
       if (document.getElementById('btn-more-regs')) {
         document.getElementById('btn-more-regs').onclick = () => {

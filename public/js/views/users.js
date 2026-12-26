@@ -150,12 +150,15 @@ async function renderAccountsTab(subEl, ctx) {
           <option value="office_staff">校務處職員</option>
           <option value="teacher">授課老師</option>
           <option value="admin">系統管理員</option>
+          <option value="student">學生／家長</option>
         </select>
       </div>
       <div style="display:flex; gap:8px; flex-wrap:wrap;">
         <button class="btn btn-primary btn-sm" id="btn-add-staff">＋ 新增教職員</button>
-        <button class="btn btn-secondary btn-sm" id="btn-import-staff-csv">CSV 批次匯入</button>
+        <button class="btn btn-secondary btn-sm" id="btn-import-staff-csv">CSV 匯入教職員</button>
+        <button class="btn btn-secondary btn-sm" id="btn-import-students-csv">CSV 匯入學生 (WebSAMS)</button>
         <button class="btn btn-secondary btn-sm" id="btn-batch-reset-pass">一鍵產生全體獨立密碼</button>
+        <button class="btn btn-danger btn-sm" id="btn-reset-system-data">清除模擬資料／開新學期</button>
       </div>
     </div>
 
@@ -297,6 +300,8 @@ async function renderAccountsTab(subEl, ctx) {
   document.getElementById('staff-search').oninput = loadStaff;
   document.getElementById('btn-add-staff').onclick = () => openStaffFormModal(null, loadStaff);
   document.getElementById('btn-import-staff-csv').onclick = () => openStaffCsvModal(loadStaff);
+  document.getElementById('btn-import-students-csv').onclick = () => openStudentsCsvModal(loadStaff);
+  document.getElementById('btn-reset-system-data').onclick = () => openResetDataModal(loadStaff);
   document.getElementById('btn-batch-reset-pass').onclick = async () => {
     if (!confirm('將為所有啟用中的「校長、校務處職員、老師」重新產生每人專屬的 8 位隨機獨立密碼（不會更改你目前登入的帳號密碼）。是否繼續？')) {
       return;
@@ -429,6 +434,98 @@ function openStaffCsvModal(onImported) {
         showToast(err.message, 'error');
       }
     };
+  });
+}
+
+function openStudentsCsvModal(onImported) {
+  const token = getToken();
+  openModal('CSV 批次匯入全校學生名單（相容 WebSAMS）', `
+    <p style="font-size:13.5px; color:var(--text-muted); margin-bottom:12px;">
+      可直接匯入從 WebSAMS 匯出的學生 CSV（支援欄位：班別、學號、學生姓名、家長聯絡電話）。登入帳號留空會自動以「班別+學號」（如 <code>1a01</code>）建立，密碼留空則自動產生 6 位獨立初始密碼。
+    </p>
+    <div style="margin-bottom:12px;">
+      <a class="btn btn-secondary btn-sm" href="/api/admin/students/import-template.csv?token=${encodeURIComponent(token)}" target="_blank">
+        ⬇ 下載學生名單 CSV 範本 (WebSAMS)
+      </a>
+    </div>
+    <form id="stu-csv-form">
+      <div class="form-group">
+        <label>選擇學生名單 CSV 檔案</label>
+        <input class="input" type="file" id="stu-csv-file" accept=".csv,text/csv" />
+      </div>
+      <div class="form-group">
+        <label>或直接貼上 CSV 內容</label>
+        <textarea class="textarea" id="stu-csv-text" rows="6" placeholder="班別,學號,學生姓名,登入帳號(留空自動產生),家長聯絡電話,初始密碼(留空自動產生)"></textarea>
+      </div>
+      <div class="modal-footer">
+        <button type="submit" class="btn btn-primary">開始匯入學生並產生密碼表</button>
+      </div>
+    </form>
+  `, (close) => {
+    document.getElementById('stu-csv-file').onchange = async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      document.getElementById('stu-csv-text').value = await file.text();
+    };
+    document.getElementById('stu-csv-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const csvText = document.getElementById('stu-csv-text').value.trim();
+      if (!csvText) {
+        showToast('請先選擇 CSV 檔案或貼上學生名單', 'error');
+        return;
+      }
+      try {
+        const res = await apiRequest('/api/admin/students/import-csv', {
+          method: 'POST',
+          body: { csvText },
+        });
+        close();
+        onImported();
+        showBatchCredentialsModal('全校學生匯入完成', res.credentials || [], res.errors || []);
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    };
+  });
+}
+
+function openResetDataModal(onDone) {
+  openModal('清除模擬資料／開新學期', `
+    <p style="font-size:13.5px; color:var(--text-muted); margin-bottom:14px;">
+      請選擇清理模式（操作不可復原，建議執行前先到「統計與匯出」備份 CSV）：
+    </p>
+    <div style="display:flex; flex-direction:column; gap:12px;">
+      <div class="card" style="padding:14px; border-left:4px solid var(--danger);">
+        <strong style="display:block; margin-bottom:4px;">模式一：清除 700 筆模擬示範資料（正式啟用前必做）</strong>
+        <div style="font-size:12.5px; color:var(--text-muted); margin-bottom:10px;">
+          清除全部示範課程、報名、考勤、跟進、700 名模擬學生及預設示範老師；<strong>保留你的管理員帳號及你自行建立的校長／校務處／老師帳號</strong>。
+        </div>
+        <button type="button" class="btn btn-danger btn-sm" id="btn-do-demo-cleanup">確認清除所有模擬示範資料</button>
+      </div>
+      <div class="card" style="padding:14px; border-left:4px solid var(--warning);">
+        <strong style="display:block; margin-bottom:4px;">模式二：開啟新學期（清空舊課程與報名）</strong>
+        <div style="font-size:12.5px; color:var(--text-muted); margin-bottom:10px;">
+          清空上學期的課程、報名、考勤與跟進紀錄；<strong>完整保留所有教職員與學生帳號</strong>，方便下學期直接開班。
+        </div>
+        <button type="button" class="btn btn-warning btn-sm" id="btn-do-new-term">確認清空舊學期資料</button>
+      </div>
+    </div>
+  `, (close) => {
+    const runReset = async (mode, confirmMsg) => {
+      if (!confirm(confirmMsg)) return;
+      try {
+        const res = await apiRequest('/api/admin/system/reset-data', { method: 'POST', body: { mode } });
+        showToast(res.message || '清理完成！', 'success');
+        close();
+        onDone();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    };
+    document.getElementById('btn-do-demo-cleanup').onclick = () =>
+      runReset('demo_cleanup', '確定要清除全部 700 筆模擬學生、模擬課程、報名、考勤及預設示範老師嗎？（此操作無法復原，但會保留你的管理員與自建教職員帳號）');
+    document.getElementById('btn-do-new-term').onclick = () =>
+      runReset('new_term', '確定要清空上學期全部課程、報名與考勤紀錄以開啟新學期嗎？（所有老師與學生帳號將會保留）');
   });
 }
 
