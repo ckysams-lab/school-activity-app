@@ -419,14 +419,24 @@ export async function renderRegistrationsView(container, ctx) {
       const token = encodeURIComponent(getToken());
       openModal('匯入 eClass 電子通告報名名單 (CSV)', `
         <p style="font-size:13.5px; color:var(--text-muted); margin-bottom:12px;">
-          直接上傳從 <strong>eClass 電子通告</strong> 匯出的回覆 CSV（支援單欄多選或「第一志願／第二志願／第三志願」橫向欄位；系統會自動略過「未簽署／不參加」、自動配對或建立學生帳號，並在匯入後即時偵測撞堂與 0 錄取學生）。
+          若每門活動課程各有獨立的 <strong>eClass 電子通告</strong>，請在下方直接選擇對應的活動課程，再上傳該通告匯出的學生回覆 CSV（無須在 CSV 內加填課程名稱，系統會自動略過「未簽署／不參加」的學生並自動偵測跨班撞堂）。
         </p>
-        <div style="margin-bottom:12px;">
+        <div style="margin-bottom:12px; display:flex; gap:8px; flex-wrap:wrap;">
+          <a class="btn btn-secondary btn-sm" href="/api/registrations/import-template.csv?mode=single&token=${token}" target="_blank">
+            ⬇ 下載單一課程名單範本 (CSV)
+          </a>
           <a class="btn btn-secondary btn-sm" href="/api/registrations/import-template.csv?token=${token}" target="_blank">
-            ⬇ 下載 eClass 報名名單 CSV 範本
+            ⬇ 下載多課程合併範本 (CSV)
           </a>
         </div>
         <form id="eclass-csv-form">
+          <div class="form-group">
+            <label>匯入目標活動課程（每班獨立名單請直接在此選擇）</label>
+            <select class="select" id="eclass-target-act">
+              ${activities.map((a) => `<option value="${a.id}">${escapeHtml(a.title)}（${escapeHtml(a.schedule_text || '未設時段')}）</option>`).join('')}
+              <option value="">—— 改由 CSV 內「活動課程」欄位自動識別多門課程 ——</option>
+            </select>
+          </div>
           <div class="form-group">
             <label>匯入後的預設報名狀態</label>
             <select class="select" id="eclass-default-mode">
@@ -436,18 +446,23 @@ export async function renderRegistrationsView(container, ctx) {
             </select>
           </div>
           <div class="form-group">
-            <label>選擇 eClass 回覆 CSV 檔案</label>
+            <label>選擇該課程的 eClass 回覆 CSV 檔案</label>
             <input class="input" type="file" id="eclass-csv-file" accept=".csv,text/csv" />
           </div>
           <div class="form-group">
             <label>或直接貼上 CSV 內容</label>
-            <textarea class="textarea" id="eclass-csv-text" rows="6" placeholder="班別,學號,學生姓名,家長聯絡電話,第一志願,第二志願,第三志願,備註"></textarea>
+            <textarea class="textarea" id="eclass-csv-text" rows="5" placeholder="班別,學號,學生姓名,家長聯絡電話,簽署狀態,參加意願,備註"></textarea>
           </div>
           <div class="modal-footer">
-            <button type="submit" class="btn btn-primary">開始匯入報名名單</button>
+            <button type="submit" class="btn btn-primary">開始匯入此班報名名單</button>
           </div>
         </form>
       `, (close) => {
+        // 若頁面上方已篩選了某一門課程，自動幫老師預選該課程
+        const currentFilterAct = document.getElementById('reg-filter-act')?.value;
+        if (currentFilterAct) {
+          document.getElementById('eclass-target-act').value = currentFilterAct;
+        }
         document.getElementById('eclass-csv-file').onchange = async (e) => {
           const file = e.target.files?.[0];
           if (!file) return;
@@ -457,6 +472,7 @@ export async function renderRegistrationsView(container, ctx) {
           e.preventDefault();
           const csvText = document.getElementById('eclass-csv-text').value.trim();
           const default_mode = document.getElementById('eclass-default-mode').value;
+          const activityIdVal = document.getElementById('eclass-target-act').value;
           if (!csvText) {
             showToast('請先選擇 CSV 檔案或貼上內容', 'error');
             return;
@@ -464,7 +480,11 @@ export async function renderRegistrationsView(container, ctx) {
           try {
             const res = await apiRequest('/api/registrations/import-csv', {
               method: 'POST',
-              body: { csvText, default_mode },
+              body: {
+                csvText,
+                default_mode,
+                activity_id: activityIdVal ? Number(activityIdVal) : undefined,
+              },
             });
             close();
             const msg = `成功匯入 ${res.importedCount} 筆報名（自動新建 ${res.newStudentsCreated} 位學生，偵測到 ${res.clashCount} 組撞堂）`;
