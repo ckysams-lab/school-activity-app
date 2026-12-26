@@ -1,4 +1,4 @@
-import { apiRequest, showToast, openModal, escapeHtml, REG_STATUS_LABELS, isStaffRole } from '../api.js';
+import { apiRequest, getToken, showToast, openModal, escapeHtml, REG_STATUS_LABELS, isStaffRole } from '../api.js';
 
 export async function renderRegistrationsView(container, ctx) {
   const { user } = ctx;
@@ -16,10 +16,13 @@ export async function renderRegistrationsView(container, ctx) {
         <h2>${isStaff ? '報名審核、候補與撞堂偵測' : '我的活動報名'}</h2>
         <div class="page-subtitle">
           ${isStaff
-            ? '審核學生報名申請、管理候補隊列，並自動偵測報讀課程時間重疊（撞堂）的學生'
+            ? '支援匯入 eClass 電子通告 CSV 回覆、批次審核與候補管理，並自動偵測學生撞堂衝突'
             : '查看報名審核進度、候補排位、撞堂提示及老師回饋，可隨時取消報名'}
         </div>
       </div>
+      ${isStaff ? `
+        <button class="btn btn-primary" id="btn-import-eclass-csv">📥 匯入 eClass 報名名單 (CSV)</button>
+      ` : ''}
     </div>
 
     ${clashPairs.length ? `
@@ -411,6 +414,83 @@ export async function renderRegistrationsView(container, ctx) {
   if (document.getElementById('reg-filter-act')) {
     document.getElementById('reg-filter-act').onchange = loadTable;
   }
+  if (isStaff && document.getElementById('btn-import-eclass-csv')) {
+    document.getElementById('btn-import-eclass-csv').onclick = () => {
+      const token = encodeURIComponent(getToken());
+      openModal('匯入 eClass 電子通告報名名單 (CSV)', `
+        <p style="font-size:13.5px; color:var(--text-muted); margin-bottom:12px;">
+          直接上傳從 <strong>eClass 電子通告</strong> 匯出的回覆 CSV（支援單欄多選或「第一志願／第二志願／第三志願」橫向欄位；系統會自動略過「未簽署／不參加」、自動配對或建立學生帳號，並在匯入後即時偵測撞堂與 0 錄取學生）。
+        </p>
+        <div style="margin-bottom:12px;">
+          <a class="btn btn-secondary btn-sm" href="/api/registrations/import-template.csv?token=${token}" target="_blank">
+            ⬇ 下載 eClass 報名名單 CSV 範本
+          </a>
+        </div>
+        <form id="eclass-csv-form">
+          <div class="form-group">
+            <label>匯入後的預設報名狀態</label>
+            <select class="select" id="eclass-default-mode">
+              <option value="pending">全部設為「待審核」（推薦：先檢查撞堂與 0 錄取，再批次審核）</option>
+              <option value="auto">按課程名額與審核規則自動判定（待審核／免審核錄取／滿額候補）</option>
+              <option value="approved">直接設為「已錄取」（若已額滿則自動轉候補）</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>選擇 eClass 回覆 CSV 檔案</label>
+            <input class="input" type="file" id="eclass-csv-file" accept=".csv,text/csv" />
+          </div>
+          <div class="form-group">
+            <label>或直接貼上 CSV 內容</label>
+            <textarea class="textarea" id="eclass-csv-text" rows="6" placeholder="班別,學號,學生姓名,家長聯絡電話,第一志願,第二志願,第三志願,備註"></textarea>
+          </div>
+          <div class="modal-footer">
+            <button type="submit" class="btn btn-primary">開始匯入報名名單</button>
+          </div>
+        </form>
+      `, (close) => {
+        document.getElementById('eclass-csv-file').onchange = async (e) => {
+          const file = e.target.files?.[0];
+          if (!file) return;
+          document.getElementById('eclass-csv-text').value = await file.text();
+        };
+        document.getElementById('eclass-csv-form').onsubmit = async (e) => {
+          e.preventDefault();
+          const csvText = document.getElementById('eclass-csv-text').value.trim();
+          const default_mode = document.getElementById('eclass-default-mode').value;
+          if (!csvText) {
+            showToast('請先選擇 CSV 檔案或貼上內容', 'error');
+            return;
+          }
+          try {
+            const res = await apiRequest('/api/registrations/import-csv', {
+              method: 'POST',
+              body: { csvText, default_mode },
+            });
+            close();
+            const msg = `成功匯入 ${res.importedCount} 筆報名（自動新建 ${res.newStudentsCreated} 位學生，偵測到 ${res.clashCount} 組撞堂）`;
+            showToast(msg, res.errors?.length ? 'warning' : 'success');
+            if (res.errors?.length) {
+              openModal('eClass 報名匯入完成（部分略過）', `
+                <p style="font-size:13.5px; margin-bottom:10px;">
+                  成功匯入 <strong>${res.importedCount}</strong> 筆報名，自動新建 <strong>${res.newStudentsCreated}</strong> 位學生，目前共偵測到 <strong>${res.clashCount}</strong> 組撞堂。
+                </p>
+                <div style="font-size:12.5px; color:#b91c1c; max-height:240px; overflow-y:auto;">
+                  <strong>未能自動配對而略過的項目（請確認課程名稱是否已建立）：</strong>
+                  <ul style="margin:6px 0 0 18px;">
+                    ${res.errors.map((err) => `<li>第 ${err.row} 列：${escapeHtml(err.message)}</li>`).join('')}
+                  </ul>
+                </div>
+              `);
+            }
+            renderRegistrationsView(container, ctx);
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+        };
+      });
+    };
+  }
+
   document.getElementById('reg-filter-status').onchange = loadTable;
   document.getElementById('reg-filter-clash').onchange = loadTable;
 
