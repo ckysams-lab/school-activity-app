@@ -42,7 +42,7 @@ function getPgPool() {
     const cleanUrl = DATABASE_URL.replace(/([?&])sslmode=[^&]*&?/i, (m, sep) => (sep === '?' && m.endsWith('&') ? '?' : sep === '&' && m.endsWith('&') ? '&' : ''));
     _pgPool = new Pool({
       connectionString: cleanUrl,
-      max: 5,
+      max: 10,
       idleTimeoutMillis: 20000,
       connectionTimeoutMillis: 10000,
       ssl: isLocalPg ? false : { rejectUnauthorized: false },
@@ -91,6 +91,24 @@ function toPgPlaceholders(sql) {
 
 async function initSchemaPostgres() {
   const pool = getPgPool();
+
+  // 快速檢查：若最新版本資料表與欄位均已存在，直接跳過 18 條 DDL（大幅縮短冷啟動時間）
+  try {
+    const check = await pool.query(`
+      SELECT
+        to_regclass('public.login_logs') IS NOT NULL AS has_login_logs,
+        EXISTS (
+          SELECT 1 FROM information_schema.columns
+          WHERE table_schema = 'public' AND table_name = 'users' AND column_name = 'last_login_at'
+        ) AS has_user_cols
+    `);
+    if (check.rows[0]?.has_login_logs && check.rows[0]?.has_user_cols) {
+      return;
+    }
+  } catch {
+    // 若檢查失敗則照常執行完整建表
+  }
+
   const statements = [
     `CREATE TABLE IF NOT EXISTS users (
       id SERIAL PRIMARY KEY,
