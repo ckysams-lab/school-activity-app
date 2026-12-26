@@ -1,10 +1,11 @@
-import { apiRequest, getToken, setToken, showToast, escapeHtml, ROLE_LABELS } from './api.js';
+import { apiRequest, getToken, setToken, showToast, escapeHtml, ROLE_LABELS, isAdminRole, isStaffRole } from './api.js';
 import { renderActivitiesView } from './views/activities.js';
 import { renderRegistrationsView } from './views/registrations.js';
 import { renderStudentsOverviewView } from './views/students.js';
 import { renderAttendanceView } from './views/attendance.js';
 import { renderFollowupsView } from './views/followups.js';
 import { renderReportsView } from './views/reports.js';
+import { renderUsersView } from './views/users.js';
 
 const state = {
   user: null,
@@ -178,7 +179,8 @@ async function doLogin(username, password) {
 }
 
 function getTabsForRole(role) {
-  const isStaff = role === 'admin' || role === 'teacher';
+  const isStaff = isStaffRole(role);
+  const isAdmin = isAdminRole(role);
   const tabs = [
     { id: 'activities', label: '活動課程' },
     { id: 'registrations', label: isStaff ? '報名與撞堂' : '我的報名' },
@@ -192,6 +194,9 @@ function getTabsForRole(role) {
   );
   if (isStaff) {
     tabs.push({ id: 'reports', label: '統計與匯出' });
+  }
+  if (isAdmin) {
+    tabs.push({ id: 'users', label: '帳號與登入紀錄' });
   }
   return tabs;
 }
@@ -273,6 +278,7 @@ async function renderShell() {
     else if (state.activeTab === 'attendance') await renderAttendanceView(viewRoot, ctx);
     else if (state.activeTab === 'followups') await renderFollowupsView(viewRoot, ctx);
     else if (state.activeTab === 'reports') await renderReportsView(viewRoot, ctx);
+    else if (state.activeTab === 'users') await renderUsersView(viewRoot, ctx);
   } catch (err) {
     if (err.status === 401) {
       setToken('');

@@ -1,10 +1,10 @@
-import { apiRequest, getToken, showToast, openModal, escapeHtml, REG_STATUS_LABELS, WEEKDAY_OPTIONS } from '../api.js';
+import { apiRequest, getToken, showToast, openModal, escapeHtml, REG_STATUS_LABELS, WEEKDAY_OPTIONS, isAdminRole, isStaffRole } from '../api.js';
 
 const CATEGORIES = ['科技創客', '藝術美術', '體育運動', '社團拓展', '學科競賽'];
 
 export async function renderActivitiesView(container, ctx) {
   const { user } = ctx;
-  const isStaff = user.role === 'admin' || user.role === 'teacher';
+  const isStaff = isStaffRole(user.role);
 
   container.innerHTML = `
     <div class="page-header">
@@ -85,11 +85,11 @@ export async function renderActivitiesView(container, ctx) {
           `;
         }
       } else {
-        const canEdit = user.role === 'admin' || act.teacher_id === user.id;
+        const canEdit = isAdminRole(user.role) || act.teacher_id === user.id;
         actionHtml = `
           <div style="display:flex; gap:6px;">
             ${canEdit ? `<button class="btn btn-secondary btn-sm" data-edit-id="${act.id}">編輯</button>` : ''}
-            ${user.role === 'admin' ? `<button class="btn btn-danger btn-sm" data-delete-id="${act.id}">刪除</button>` : ''}
+            ${isAdminRole(user.role) ? `<button class="btn btn-danger btn-sm" data-delete-id="${act.id}">刪除</button>` : ''}
           </div>
         `;
       }
@@ -295,7 +295,7 @@ export async function renderActivitiesView(container, ctx) {
             ${CATEGORIES.map((c) => `<option value="${c}" ${editing?.category === c ? 'selected' : ''}>${c}</option>`).join('')}
           </select>
         </div>
-        ${user.role === 'admin' ? `
+        ${isAdminRole(user.role) ? `
           <div class="form-group">
             <label>負責／授課老師</label>
             <select class="select" name="teacher_id">

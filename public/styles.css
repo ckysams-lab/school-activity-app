@@ -804,3 +804,44 @@ tr:last-child td {
     grid-template-columns: 1fr;
   }
 }
+
+/* 校長與校務處職員角色標籤 */
+.role-principal {
+  background: #fef3c7;
+  color: #92400e;
+}
+.role-office_staff {
+  background: #cffafe;
+  color: #155e75;
+}
+.subtab-bar {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 10px;
+}
+.subtab-btn {
+  padding: 8px 16px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: #fff;
+  color: var(--text-muted);
+  font-weight: 600;
+  cursor: pointer;
+  font-size: 13.5px;
+}
+.subtab-btn.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+}
+.password-box {
+  background: #f8fafc;
+  border: 1px dashed var(--primary);
+  border-radius: 10px;
+  padding: 14px 16px;
+  margin: 12px 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 14px;
+}

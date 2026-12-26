@@ -81,10 +81,20 @@ export function escapeHtml(str) {
 }
 
 export const ROLE_LABELS = {
-  admin: '管理員／教務處',
-  teacher: '帶隊／授課老師',
+  admin: '系統管理員',
+  principal: '校長',
+  office_staff: '校務處職員',
+  teacher: '授課老師',
   student: '學生／家長',
 };
+
+export function isAdminRole(role) {
+  return role === 'admin' || role === 'principal' || role === 'office_staff';
+}
+
+export function isStaffRole(role) {
+  return isAdminRole(role) || role === 'teacher';
+}
 
 export const REG_STATUS_LABELS = {
   approved: '已錄取',

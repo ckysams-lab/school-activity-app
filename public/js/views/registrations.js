@@ -1,8 +1,8 @@
-import { apiRequest, showToast, openModal, escapeHtml, REG_STATUS_LABELS } from '../api.js';
+import { apiRequest, showToast, openModal, escapeHtml, REG_STATUS_LABELS, isStaffRole } from '../api.js';
 
 export async function renderRegistrationsView(container, ctx) {
   const { user } = ctx;
-  const isStaff = user.role === 'admin' || user.role === 'teacher';
+  const isStaff = isStaffRole(user.role);
 
   const [{ activities }, clashRes] = await Promise.all([
     apiRequest(`/api/activities${user.role === 'teacher' ? '?mine=1' : ''}`),

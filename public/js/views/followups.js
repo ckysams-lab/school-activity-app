@@ -1,8 +1,8 @@
-import { apiRequest, showToast, openModal, escapeHtml, FOLLOWUP_TYPE_LABELS } from '../api.js';
+import { apiRequest, showToast, openModal, escapeHtml, FOLLOWUP_TYPE_LABELS, isStaffRole } from '../api.js';
 
 export async function renderFollowupsView(container, ctx) {
   const { user } = ctx;
-  const isStaff = user.role === 'admin' || user.role === 'teacher';
+  const isStaff = isStaffRole(user.role);
 
   const [{ followups }, { notifications }] = await Promise.all([
     apiRequest('/api/followups'),

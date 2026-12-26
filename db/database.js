@@ -97,9 +97,23 @@ async function initSchemaPostgres() {
       username TEXT NOT NULL UNIQUE,
       password_hash TEXT NOT NULL,
       name TEXT NOT NULL,
-      role TEXT NOT NULL CHECK(role IN ('admin', 'teacher', 'student')),
+      role TEXT NOT NULL CHECK(role IN ('admin', 'principal', 'office_staff', 'teacher', 'student')),
       grade_class TEXT DEFAULT '',
       phone TEXT DEFAULT '',
+      is_active INTEGER NOT NULL DEFAULT 1,
+      last_login_at TEXT DEFAULT '',
+      created_at TEXT DEFAULT TO_CHAR(NOW() AT TIME ZONE 'Asia/Hong_Kong', 'YYYY-MM-DD HH24:MI:SS')
+    )`,
+    `CREATE TABLE IF NOT EXISTS login_logs (
+      id SERIAL PRIMARY KEY,
+      user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      username TEXT NOT NULL,
+      user_name TEXT DEFAULT '',
+      role TEXT DEFAULT '',
+      status TEXT NOT NULL CHECK(status IN ('success', 'failed')),
+      reason TEXT DEFAULT '',
+      ip_address TEXT DEFAULT '',
+      user_agent TEXT DEFAULT '',
       created_at TEXT DEFAULT TO_CHAR(NOW() AT TIME ZONE 'Asia/Hong_Kong', 'YYYY-MM-DD HH24:MI:SS')
     )`,
     `CREATE TABLE IF NOT EXISTS auth_sessions (
@@ -186,6 +200,13 @@ async function initSchemaPostgres() {
     `CREATE INDEX IF NOT EXISTS idx_att_activity_student ON attendance_records(activity_id, student_id)`,
     `CREATE INDEX IF NOT EXISTS idx_att_session ON attendance_records(session_id)`,
     `CREATE INDEX IF NOT EXISTS idx_notif_user_read ON notifications(user_id, is_read)`,
+    `CREATE INDEX IF NOT EXISTS idx_login_logs_created ON login_logs(created_at DESC)`,
+    `CREATE INDEX IF NOT EXISTS idx_login_logs_user ON login_logs(user_id)`,
+    // 安全遷移既有 Supabase Postgres 資料表（擴充角色與新增欄位）
+    `ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check`,
+    `ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('admin', 'principal', 'office_staff', 'teacher', 'student'))`,
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS is_active INTEGER NOT NULL DEFAULT 1`,
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_at TEXT DEFAULT ''`,
   ];
 
   for (const stmt of statements) {
@@ -201,10 +222,26 @@ function initSchemaSqlite() {
       username TEXT NOT NULL UNIQUE,
       password_hash TEXT NOT NULL,
       name TEXT NOT NULL,
-      role TEXT NOT NULL CHECK(role IN ('admin', 'teacher', 'student')),
+      role TEXT NOT NULL CHECK(role IN ('admin', 'principal', 'office_staff', 'teacher', 'student')),
       grade_class TEXT DEFAULT '',
       phone TEXT DEFAULT '',
+      is_active INTEGER NOT NULL DEFAULT 1,
+      last_login_at TEXT DEFAULT '',
       created_at TEXT DEFAULT (datetime('now', 'localtime'))
+    );
+
+    CREATE TABLE IF NOT EXISTS login_logs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER,
+      username TEXT NOT NULL,
+      user_name TEXT DEFAULT '',
+      role TEXT DEFAULT '',
+      status TEXT NOT NULL CHECK(status IN ('success', 'failed')),
+      reason TEXT DEFAULT '',
+      ip_address TEXT DEFAULT '',
+      user_agent TEXT DEFAULT '',
+      created_at TEXT DEFAULT (datetime('now', 'localtime')),
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
     );
 
     CREATE TABLE IF NOT EXISTS auth_sessions (
@@ -318,12 +355,18 @@ function initSchemaSqlite() {
   const regCols = sdb.prepare('PRAGMA table_info(registrations)').all().map((c) => c.name);
   if (!regCols.includes('priority_rank')) sdb.exec('ALTER TABLE registrations ADD COLUMN priority_rank INTEGER NOT NULL DEFAULT 1;');
 
+  const userCols = sdb.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
+  if (!userCols.includes('is_active')) sdb.exec('ALTER TABLE users ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1;');
+  if (!userCols.includes('last_login_at')) sdb.exec("ALTER TABLE users ADD COLUMN last_login_at TEXT DEFAULT '';");
+
   sdb.exec(`
     CREATE INDEX IF NOT EXISTS idx_reg_activity_status ON registrations(activity_id, status);
     CREATE INDEX IF NOT EXISTS idx_reg_student_status ON registrations(student_id, status);
     CREATE INDEX IF NOT EXISTS idx_att_activity_student ON attendance_records(activity_id, student_id);
     CREATE INDEX IF NOT EXISTS idx_att_session ON attendance_records(session_id);
     CREATE INDEX IF NOT EXISTS idx_notif_user_read ON notifications(user_id, is_read);
+    CREATE INDEX IF NOT EXISTS idx_login_logs_created ON login_logs(created_at);
+    CREATE INDEX IF NOT EXISTS idx_login_logs_user ON login_logs(user_id);
   `);
 }
 
@@ -441,6 +484,7 @@ const db = {
       const pool = getPgPool();
       await pool.query(`
         TRUNCATE TABLE
+          login_logs,
           notifications,
           followups,
           attendance_records,
@@ -454,6 +498,7 @@ const db = {
       return;
     }
     getSqliteClient().exec(`
+      DELETE FROM login_logs;
       DELETE FROM notifications;
       DELETE FROM followups;
       DELETE FROM attendance_records;
