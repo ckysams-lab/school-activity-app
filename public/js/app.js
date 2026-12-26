@@ -274,6 +274,12 @@ async function renderShell() {
     else if (state.activeTab === 'followups') await renderFollowupsView(viewRoot, ctx);
     else if (state.activeTab === 'reports') await renderReportsView(viewRoot, ctx);
   } catch (err) {
+    if (err.status === 401) {
+      setToken('');
+      state.user = null;
+      showToast('登入狀態已失效，請重新登入', 'error');
+      return renderAuthPage('login');
+    }
     viewRoot.innerHTML = `<div class="card empty-state">載入失敗：${escapeHtml(err.message)}</div>`;
   }
 }
