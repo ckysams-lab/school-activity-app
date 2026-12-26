@@ -2,7 +2,12 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 
-const DATABASE_URL = process.env.DATABASE_URL || process.env.POSTGRES_URL || '';
+const DATABASE_URL =
+  process.env.POSTGRES_URL ||
+  process.env.DATABASE_URL ||
+  process.env.POSTGRES_PRISMA_URL ||
+  process.env.POSTGRES_URL_NON_POOLING ||
+  '';
 const isPostgres = Boolean(DATABASE_URL);
 
 const DATA_DIR = process.env.DATA_DIR
@@ -12,7 +17,7 @@ const DATA_DIR = process.env.DATA_DIR
   : path.join(__dirname, '..', 'data');
 const DB_PATH = path.join(DATA_DIR, 'school_activities.db');
 
-let _pgSql = null;
+let _pgPool = null;
 let _sqliteDb = null;
 let _initPromise = null;
 
@@ -29,12 +34,21 @@ function nowTimestamp() {
   return `${hk.getFullYear()}-${pad(hk.getMonth() + 1)}-${pad(hk.getDate())} ${pad(hk.getHours())}:${pad(hk.getMinutes())}:${pad(hk.getSeconds())}`;
 }
 
-function getPgClient() {
-  if (!_pgSql) {
-    const { neon } = require('@neondatabase/serverless');
-    _pgSql = neon(DATABASE_URL);
+function getPgPool() {
+  if (!_pgPool) {
+    const { Pool } = require('pg');
+    const isLocalPg = /localhost|127\.0\.0\.1/.test(DATABASE_URL);
+    // 移除 URL 內的 sslmode 參數，改由 ssl 選項統一控制（相容 Supabase Supavisor 憑證）
+    const cleanUrl = DATABASE_URL.replace(/([?&])sslmode=[^&]*&?/i, (m, sep) => (sep === '?' && m.endsWith('&') ? '?' : sep === '&' && m.endsWith('&') ? '&' : ''));
+    _pgPool = new Pool({
+      connectionString: cleanUrl,
+      max: 5,
+      idleTimeoutMillis: 20000,
+      connectionTimeoutMillis: 10000,
+      ssl: isLocalPg ? false : { rejectUnauthorized: false },
+    });
   }
-  return _pgSql;
+  return _pgPool;
 }
 
 function getSqliteClient() {
@@ -76,7 +90,7 @@ function toPgPlaceholders(sql) {
 }
 
 async function initSchemaPostgres() {
-  const sql = getPgClient();
+  const pool = getPgPool();
   const statements = [
     `CREATE TABLE IF NOT EXISTS users (
       id SERIAL PRIMARY KEY,
@@ -175,7 +189,7 @@ async function initSchemaPostgres() {
   ];
 
   for (const stmt of statements) {
-    await sql.query(stmt);
+    await pool.query(stmt);
   }
 }
 
@@ -338,8 +352,8 @@ const db = {
   async get(sqlText, params = []) {
     await ensureDbReady();
     if (isPostgres) {
-      const sql = getPgClient();
-      const rows = await sql.query(toPgPlaceholders(sqlText), params);
+      const pool = getPgPool();
+      const { rows } = await pool.query(toPgPlaceholders(sqlText), params);
       return rows[0];
     }
     return getSqliteClient().prepare(sqlText).get(...params);
@@ -348,8 +362,9 @@ const db = {
   async all(sqlText, params = []) {
     await ensureDbReady();
     if (isPostgres) {
-      const sql = getPgClient();
-      return await sql.query(toPgPlaceholders(sqlText), params);
+      const pool = getPgPool();
+      const { rows } = await pool.query(toPgPlaceholders(sqlText), params);
+      return rows;
     }
     return getSqliteClient().prepare(sqlText).all(...params);
   },
@@ -357,7 +372,7 @@ const db = {
   async run(sqlText, params = []) {
     await ensureDbReady();
     if (isPostgres) {
-      const sql = getPgClient();
+      const pool = getPgPool();
       let pgSql = toPgPlaceholders(sqlText).trim();
       const isInsert = /^INSERT\s+INTO\s+/i.test(pgSql);
       const isAuthSessions = /^INSERT\s+INTO\s+auth_sessions\b/i.test(pgSql);
@@ -365,9 +380,9 @@ const db = {
       if (isInsert && !isAuthSessions && !hasReturning) {
         pgSql = `${pgSql.replace(/;$/, '')} RETURNING id`;
       }
-      const rows = await sql.query(pgSql, params);
+      const { rows, rowCount } = await pool.query(pgSql, params);
       const lastId = rows && rows[0] && rows[0].id !== undefined ? Number(rows[0].id) : 0;
-      return { lastInsertRowid: lastId, changes: rows ? rows.length : 0 };
+      return { lastInsertRowid: lastId, changes: Number(rowCount || 0) };
     }
     const info = getSqliteClient().prepare(sqlText).run(...params);
     return {
@@ -382,7 +397,7 @@ const db = {
     const ids = [];
 
     if (isPostgres) {
-      const sql = getPgClient();
+      const pool = getPgPool();
       const colList = columns.join(', ');
       for (let i = 0; i < rows.length; i += chunkSize) {
         const chunk = rows.slice(i, i + chunkSize);
@@ -395,7 +410,7 @@ const db = {
           return `(${placeholders.join(', ')})`;
         });
         const query = `INSERT INTO ${table} (${colList}) VALUES ${valueGroups.join(', ')}${returningId ? ' RETURNING id' : ''}`;
-        const resRows = await sql.query(query, params);
+        const { rows: resRows } = await pool.query(query, params);
         if (returningId) {
           for (const r of resRows) ids.push(Number(r.id));
         }
@@ -423,8 +438,8 @@ const db = {
   async clearAllTables() {
     await ensureDbReady();
     if (isPostgres) {
-      const sql = getPgClient();
-      await sql.query(`
+      const pool = getPgPool();
+      await pool.query(`
         TRUNCATE TABLE
           notifications,
           followups,
